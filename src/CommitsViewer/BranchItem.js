@@ -5,6 +5,7 @@ import { CommitItem } from './CommitItem';
 import { CopyCherryCommitList } from './CopyCherryCommitList';
 
 export const BranchItem = ({
+  repos,
   updateToSkip,
   updateToPick,
   branch,
@@ -72,6 +73,7 @@ export const BranchItem = ({
         {commits.map((commit, index) => (
           <CommitItem
             key={commit.sha}
+            repos={repos}
             sha={commit.sha}
             index={index}
             data={commit.commit.message}

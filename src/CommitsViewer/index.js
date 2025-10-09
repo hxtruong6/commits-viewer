@@ -224,6 +224,7 @@ const CommitsViewer = () => {
           }].map((v, index) =>
           (<div className="w-1/2" key={v.storageKey}>
             <BranchItem
+              repos={repos}
               updateToSkip={updateToSkip}
               updateToPick={updateToPick}
               branch={v.branch}
@@ -233,7 +234,7 @@ const CommitsViewer = () => {
               pickList={v.pickList}
               storageKey={v.storageKey}
               hasError={v.hasError}
-              targetBranch={index === 0 ? branch2: branch1}
+              targetBranch={index === 0 ? branch2 : branch1}
               isMaster={v.isMaster}
             />
           </div>

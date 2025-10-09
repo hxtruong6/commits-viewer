@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Button, Checkbox } from 'antd';
 import { CopyCherryCommit } from './CopyCherryCommit';
 
-const JiraLine = ({ defaultLine, index }) => {
+const JiraLine = ({ repos, defaultLine, index }) => {
   // Regex for Jira ticket (FRON-12653 or Fron 12607)
   const jiraRegex = /(FRON[-\s]?\d+)/i;
   // Regex for PR number (#1570)
@@ -25,7 +25,7 @@ const JiraLine = ({ defaultLine, index }) => {
   const prMatch = line.match(prRegex);
   if (prMatch) {
     const prNumber = prMatch[1];
-    const prUrl = `https://github.com/32S-Dental/frontend/pull/${prNumber}/files`;
+    const prUrl = `https://github.com/32S-Dental/${repos}/pull/${prNumber}/files`;
     line = line.replace(
       prMatch[0],
       `<a href="${prUrl}" target="_blank" class="text-blue-600 underline">#${prNumber}</a>`
@@ -43,6 +43,7 @@ const JiraLine = ({ defaultLine, index }) => {
 };
 
 export const CommitItem = ({
+  repos,
   sha,
   index,
   data,
@@ -72,7 +73,7 @@ export const CommitItem = ({
     >
       <div className='flex justify-between items-center'>
         <Checkbox checked={isSelected} onChange={onCheckboxChange} className='mr-2' />
-        <JiraLine index={index} defaultLine={defaultLine} />
+        <JiraLine repos={repos} index={index} defaultLine={defaultLine} />
         <CopyCherryCommit sha={sha} targetBranch={targetBranch} />
         {detailLines?.length && JSON.stringify(detailLines) !== '[""]' &&
           <Button type="link" onClick={handleExpand}>
