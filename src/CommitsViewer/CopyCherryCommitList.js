@@ -37,15 +37,40 @@ git cherry-pick ${cherryPickCmd}`);
     <Tooltip
       placement="bottom"
       title={
-        <span>
-          Copy cherry-pick command to branch <b>{targetBranch}</b>. Run this in
-          your terminal to cherry-pick multiple commits. After cherry-picking,
-          push to GitHub and merge through PR interface.
-        </span>
+        <div className="max-w-xs">
+          <p className="mb-1">
+            <strong>
+              Copy cherry-pick commands for {shaList.length} commit
+              {shaList.length > 1 ? "s" : ""}
+            </strong>
+          </p>
+          <p className="text-xs mb-1">
+            This will copy git commands to cherry-pick all selected commits{" "}
+            <strong>TO {targetBranch}</strong> branch in order.
+          </p>
+          <p className="text-xs mb-1 border-t border-gray-300 pt-1 mt-1">
+            <strong>Command:</strong>
+            <br />
+            <code className="text-xs bg-gray-800 text-white px-1 rounded">
+              git checkout {targetBranch}
+              <br />
+              git cherry-pick{" "}
+              {shaList
+                .slice(0, 3)
+                .map((s) => s.substring(0, 7))
+                .join(" ")}
+              {shaList.length > 3 ? " ..." : ""}
+            </code>
+          </p>
+          <p className="text-xs">
+            <strong>Next steps:</strong> Paste and run in your terminal, then
+            push to GitHub and create a PR for review.
+          </p>
+        </div>
       }
     >
-      <Button type="link" onClick={handleCopy}>
-        {isCopied ? "Copied" : "Copy"}
+      <Button type="primary" onClick={handleCopy} size="small">
+        {isCopied ? "✓ Copied!" : `Copy ${shaList.length} Commands`}
       </Button>
     </Tooltip>
   );

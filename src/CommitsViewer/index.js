@@ -1,8 +1,14 @@
 import { useState, useCallback } from "react";
-import { Button, Spin, message, Alert } from "antd";
-import { InfoCircleOutlined } from "@ant-design/icons";
+import { Button, Spin, message, Alert, Card, Tooltip } from "antd";
+import {
+  InfoCircleOutlined,
+  SearchOutlined,
+  QuestionCircleOutlined,
+} from "@ant-design/icons";
 import { BranchItem } from "./BranchItem";
 import { SyncSelect } from "./SyncSelect";
+import { ComparisonSummary } from "../components/ComparisonSummary";
+import { EmptyState } from "../components/EmptyState";
 import {
   useLocalStorage,
   useLocalStorageString,
@@ -162,25 +168,51 @@ const CommitsViewer = () => {
   return (
     <div className="p-4">
       <Alert
-        message="Cherry-Pick Tool - Final Merge on GitHub"
+        message="Cherry-Pick Preparation Tool"
         description={
-          <span>
-            This tool helps you <strong>cherry-pick commits</strong> to prepare
-            your branch. After cherry-picking locally, push your changes and
-            perform the{" "}
-            <strong>
-              final merge through{" "}
-              <a
-                href="https://github.com"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-blue-600 underline"
-              >
-                GitHub's PR interface
-              </a>
-            </strong>{" "}
-            for proper reviews and audit trail.
-          </span>
+          <div>
+            <p className="mb-2">
+              This tool helps you{" "}
+              <strong>identify and cherry-pick commits</strong> between
+              branches. Here's how it works:
+            </p>
+            <ol className="list-decimal list-inside space-y-1 text-sm mb-2">
+              <li>
+                <strong>Compare branches</strong> - See which commits are unique
+                to each branch
+              </li>
+              <li>
+                <strong>Select commits</strong> - Choose commits you want to
+                cherry-pick (use checkboxes or Pick button)
+              </li>
+              <li>
+                <strong>Copy commands</strong> - Copy the cherry-pick commands
+                to your clipboard
+              </li>
+              <li>
+                <strong>Run locally</strong> - Execute the commands in your
+                terminal
+              </li>
+              <li>
+                <strong>Merge on GitHub</strong> - Push changes and create a
+                Pull Request on{" "}
+                <a
+                  href="https://github.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-blue-600 underline font-medium"
+                >
+                  GitHub
+                </a>{" "}
+                for review and final merge
+              </li>
+            </ol>
+            <p className="text-xs text-gray-600 mt-2">
+              <strong>Note:</strong> This tool only prepares cherry-pick
+              commands. All merges must be done through GitHub's PR interface
+              for security and audit purposes.
+            </p>
+          </div>
         }
         type="info"
         icon={<InfoCircleOutlined />}
@@ -188,94 +220,217 @@ const CommitsViewer = () => {
         className="mb-4"
         closable
       />
-      <div className="py-8 flex items-center w-full gap-4">
-        <div>Repos:</div>
-        <SyncSelect
-          value={repos}
-          setValue={setRepos}
-          storageValueKey={STORAGE_KEYS.REPOS}
-          defaultReposOptions={DEFAULT_REPOS_OPTIONS}
-          className="w-96"
-        />
-        <div>Per Page:</div>
-        <SyncSelect
-          value={perPage}
-          setValue={setPerPage}
-          storageValueKey={STORAGE_KEYS.PER_PAGE}
-          defaultReposOptions={PER_PAGE_OPTIONS}
-          className="w-24"
-          hideAddOption
-        />
-        <Button type="primary" onClick={handleFetchCommits}>
-          Submit
-        </Button>
-        <Spin spinning={isLoading} />
-      </div>
+      <Card className="mb-4">
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex items-center gap-2">
+            <Tooltip
+              title="Select the GitHub repository you want to compare commits from"
+              placement="top"
+            >
+              <span className="font-medium flex items-center gap-1">
+                Repository
+                <QuestionCircleOutlined className="text-gray-400 text-xs" />
+              </span>
+            </Tooltip>
+            <SyncSelect
+              value={repos}
+              setValue={setRepos}
+              storageValueKey={STORAGE_KEYS.REPOS}
+              defaultReposOptions={DEFAULT_REPOS_OPTIONS}
+              className="w-64"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <Tooltip
+              title="Number of commits to fetch per page. Higher numbers may take longer to load."
+              placement="top"
+            >
+              <span className="font-medium flex items-center gap-1">
+                Commits per Page
+                <QuestionCircleOutlined className="text-gray-400 text-xs" />
+              </span>
+            </Tooltip>
+            <SyncSelect
+              value={perPage}
+              setValue={setPerPage}
+              storageValueKey={STORAGE_KEYS.PER_PAGE}
+              defaultReposOptions={PER_PAGE_OPTIONS}
+              className="w-24"
+              hideAddOption
+            />
+          </div>
+          <Tooltip
+            title="Click to fetch and compare commits from the selected branches"
+            placement="top"
+          >
+            <Button
+              type="primary"
+              icon={<SearchOutlined />}
+              onClick={handleFetchCommits}
+              loading={isLoading}
+              size="large"
+            >
+              Fetch Commits
+            </Button>
+          </Tooltip>
+        </div>
+      </Card>
 
       {hasError && (
-        <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded text-red-700">
-          {branch1CommitsHook.error && (
-            <div>Branch 1 Error: {branch1CommitsHook.error}</div>
-          )}
-          {branch2CommitsHook.error && (
-            <div>Branch 2 Error: {branch2CommitsHook.error}</div>
-          )}
+        <Alert
+          message="Error Loading Commits"
+          description={
+            <div>
+              <p className="mb-2">
+                Unable to fetch commits. Please check the following:
+              </p>
+              <ul className="list-disc list-inside space-y-1 mb-2">
+                {branch1CommitsHook.error && (
+                  <li>
+                    <strong>{branch1} branch:</strong>{" "}
+                    {branch1CommitsHook.error}
+                  </li>
+                )}
+                {branch2CommitsHook.error && (
+                  <li>
+                    <strong>{branch2} branch:</strong>{" "}
+                    {branch2CommitsHook.error}
+                  </li>
+                )}
+              </ul>
+              <p className="text-sm mt-2">
+                Common issues: Branch doesn't exist, repository name is
+                incorrect, or network connection problem.
+              </p>
+            </div>
+          }
+          type="error"
+          showIcon
+          className="mb-4"
+          action={
+            <Button size="small" onClick={handleFetchCommits}>
+              Retry
+            </Button>
+          }
+        />
+      )}
+
+      {/* Comparison Summary */}
+      {branch1NetCommits.length > 0 && branch2NetCommits.length > 0 && (
+        <ComparisonSummary
+          branch1Name={branch1}
+          branch2Name={branch2}
+          branch1Commits={branch1NetCommits}
+          branch2Commits={branch2NetCommits}
+          branch1SkipList={skipDevelop}
+          branch2SkipList={skipMaster}
+          branch1PickList={pickDevelop}
+          branch2PickList={pickMaster}
+        />
+      )}
+
+      {/* Show empty state if no commits loaded */}
+      {branch1NetCommits.length === 0 &&
+        branch2NetCommits.length === 0 &&
+        !isLoading &&
+        !hasError && (
+          <EmptyState
+            onFetch={handleFetchCommits}
+            isLoading={isLoading}
+            hasError={hasError}
+          />
+        )}
+
+      {/* Show branches comparison if commits are loaded */}
+      {(branch1NetCommits.length > 0 || branch2NetCommits.length > 0) && (
+        <div className="flex space-x-4">
+          {[
+            {
+              branch: branch1,
+              setBranch: setBranch1,
+              commits: branch1NetCommits,
+              skipList: skipDevelop,
+              pickList: pickDevelop,
+              storageKey: STORAGE_KEYS.BRANCH1,
+              hasError: !!branch1CommitsHook.error,
+              isMaster: false,
+              commitsHook: branch1CommitsHook,
+            },
+            {
+              branch: branch2,
+              setBranch: setBranch2,
+              commits: branch2NetCommits,
+              skipList: skipMaster,
+              pickList: pickMaster,
+              storageKey: STORAGE_KEYS.BRANCH2,
+              hasError: !!branch2CommitsHook.error,
+              isMaster: true,
+              commitsHook: branch2CommitsHook,
+            },
+          ].map((v, index) => {
+            const sourceBranch = v.branch;
+            const targetBranch = index === 0 ? branch2 : branch1;
+            return (
+              <div className="w-1/2" key={v.storageKey}>
+                <Card
+                  title={
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-lg font-semibold">
+                          Branch: {sourceBranch}
+                        </span>
+                        <Tooltip
+                          title={`Commits unique to ${sourceBranch} branch. Select commits to cherry-pick to ${targetBranch}.`}
+                        >
+                          <QuestionCircleOutlined className="text-gray-400" />
+                        </Tooltip>
+                      </div>
+                      <div className="text-xs text-gray-600 bg-blue-50 px-2 py-1 rounded border border-blue-200">
+                        <span className="font-medium">
+                          Cherry-pick direction:
+                        </span>{" "}
+                        <span className="text-blue-700">
+                          FROM <strong>{sourceBranch}</strong> → TO{" "}
+                          <strong>{targetBranch}</strong>
+                        </span>
+                      </div>
+                    </div>
+                  }
+                  className="h-full"
+                >
+                  <BranchItem
+                    repos={repos}
+                    updateToSkip={updateToSkip}
+                    updateToPick={updateToPick}
+                    branch={v.branch}
+                    setBranch={v.setBranch}
+                    commits={v.commits}
+                    skipList={v.skipList}
+                    pickList={v.pickList}
+                    storageKey={v.storageKey}
+                    hasError={v.hasError}
+                    targetBranch={index === 0 ? branch2 : branch1}
+                    isMaster={v.isMaster}
+                  />
+                </Card>
+              </div>
+            );
+          })}
         </div>
       )}
 
-      <div className="flex space-x-4">
-        {[
-          {
-            branch: branch1,
-            setBranch: setBranch1,
-            commits: branch1NetCommits,
-            skipList: skipDevelop,
-            pickList: pickDevelop,
-            storageKey: STORAGE_KEYS.BRANCH1,
-            hasError: !!branch1CommitsHook.error,
-            isMaster: false,
-            commitsHook: branch1CommitsHook,
-          },
-          {
-            branch: branch2,
-            setBranch: setBranch2,
-            commits: branch2NetCommits,
-            skipList: skipMaster,
-            pickList: pickMaster,
-            storageKey: STORAGE_KEYS.BRANCH2,
-            hasError: !!branch2CommitsHook.error,
-            isMaster: true,
-            commitsHook: branch2CommitsHook,
-          },
-        ].map((v, index) => (
-          <div className="w-1/2" key={v.storageKey}>
-            <BranchItem
-              repos={repos}
-              updateToSkip={updateToSkip}
-              updateToPick={updateToPick}
-              branch={v.branch}
-              setBranch={v.setBranch}
-              commits={v.commits}
-              skipList={v.skipList}
-              pickList={v.pickList}
-              storageKey={v.storageKey}
-              hasError={v.hasError}
-              targetBranch={index === 0 ? branch2 : branch1}
-              isMaster={v.isMaster}
-            />
-          </div>
-        ))}
-      </div>
-
       {branch1NetCommits.length > 0 && (
         <div className="flex justify-center items-center p-6">
-          <Button
-            loading={isLoading}
-            onClick={handleLoadMore}
-            disabled={hasError}
-          >
-            Load more
-          </Button>
+          <Tooltip title="Load more commits from both branches">
+            <Button
+              loading={isLoading}
+              onClick={handleLoadMore}
+              disabled={hasError}
+              size="large"
+            >
+              Load More Commits
+            </Button>
+          </Tooltip>
         </div>
       )}
     </div>
