@@ -34,7 +34,7 @@ const extractPRs = (commits) => {
  * Hook for filtering and grouping PRs based on JIRA tickets
  * @param {Array} commits - All commits
  * @param {Array<string>} selectedTickets - Selected JIRA ticket IDs
- * @param {Object} ticketIndex - Ticket index from useJIRAFilter
+ * @param {Object} ticketIndex - Ticket index from filter store (useFilterStore)
  * @returns {Object} Filtered PRs and filter status
  */
 export const usePRFilter = (commits, selectedTickets, ticketIndex) => {

@@ -1,116 +1,81 @@
-import { useState, useCallback, useEffect, useRef } from "react";
-import { Button, Spin, message, Alert, Card } from "antd";
+import { useCallback, useEffect, useRef, useMemo } from "react";
+import { Button, message, Alert, Card } from "antd";
 import { InfoCircleOutlined, SearchOutlined } from "@ant-design/icons";
 import { BranchItem } from "./BranchItem";
 import { SyncSelect } from "./SyncSelect";
-import { ComparisonSummary } from "../components/ComparisonSummary";
 import { EmptyState } from "../components/EmptyState";
-import {
-  useLocalStorage,
-  useLocalStorageString,
-} from "../hooks/useLocalStorage";
-import { useCommits } from "../hooks/useCommits";
 import { useCommitComparison } from "../hooks/useCommitComparison";
-import { useJIRAFilter } from "../hooks/useJIRAFilter";
+import { useCommitsStore } from "../stores/useCommitsStore";
+import { useFilterStore } from "../stores/useFilterStore";
+import { JIRATicketQuickSearch } from "../components/JIRATicketQuickSearch";
 import {
   STORAGE_KEYS,
-  DEFAULT_REPOS,
-  DEFAULT_BRANCH,
-  DEFAULT_PER_PAGE,
   DEFAULT_REPOS_OPTIONS,
-  DEFAULT_BRANCH_OPTIONS,
   PER_PAGE_OPTIONS,
-  MAX_PER_PAGE,
 } from "../config/constants";
 
 const CommitsViewer = () => {
-  // Repository and branch state
-  const [repos, setRepos] = useLocalStorageString(
-    STORAGE_KEYS.REPOS,
-    DEFAULT_REPOS
-  );
-  const [branch1, setBranch1] = useLocalStorageString(
-    STORAGE_KEYS.BRANCH1,
-    DEFAULT_BRANCH
-  );
-  const [branch2, setBranch2] = useLocalStorageString(
-    STORAGE_KEYS.BRANCH2,
-    DEFAULT_BRANCH
-  );
-  const [perPage, setPerPage] = useLocalStorage(
-    STORAGE_KEYS.PER_PAGE,
-    DEFAULT_PER_PAGE
-  );
+  // Zustand stores
+  const commitsStore = useCommitsStore();
+  const filterStore = useFilterStore();
 
-  // Skip and pick lists
-  const [skipDevelop, setSkipDevelop] = useLocalStorage(
-    STORAGE_KEYS.SKIP_DEVELOP,
-    []
-  );
-  const [skipMaster, setSkipMaster] = useLocalStorage(
-    STORAGE_KEYS.SKIP_MASTER,
-    []
-  );
-  const [pickDevelop, setPickDevelop] = useLocalStorage(
-    STORAGE_KEYS.PICK_DEVELOP,
-    []
-  );
-  const [pickMaster, setPickMaster] = useLocalStorage(
-    STORAGE_KEYS.PICK_MASTER,
-    []
-  );
+  // Select state from commits store
+  const {
+    repos,
+    branch1,
+    branch2,
+    perPage,
+    branch1Commits,
+    branch2Commits,
+    branch1Loading,
+    branch2Loading,
+    branch1Error,
+    branch2Error,
+    skipDevelop,
+    skipMaster,
+    pickDevelop,
+    pickMaster,
+    paginationState,
+    hasLoadedCommits,
+    setRepos,
+    setBranch1,
+    setBranch2,
+    setPerPage,
+    fetchAllCommits,
+    loadMoreCommits,
+  } = commitsStore;
 
-  // Commits hooks
-  const branch1CommitsHook = useCommits(repos, branch1);
-  const branch2CommitsHook = useCommits(repos, branch2);
+  // Select state from filter store
+  const {
+    selectedTickets,
+    ticketIndex,
+    setSelectedTickets,
+    updateTicketIndex,
+  } = filterStore;
 
-  // Pagination state - Fixed: argsState should be an object, not a number
-  const [paginationState, setPaginationState] = useState({
-    page: 1,
-    per_page: MAX_PER_PAGE,
-  });
-
-  // Track if commits have been loaded at least once (to enable auto-refetch on branch change)
-  const hasLoadedCommitsRef = useRef(false);
+  // Track previous values for auto-refetch
   const prevBranch1Ref = useRef(branch1);
   const prevBranch2Ref = useRef(branch2);
   const prevReposRef = useRef(repos);
 
-  // Update skip list
-  const updateToSkip = useCallback(
-    (sha, isMaster) => {
-      if (isMaster) {
-        const newData = skipMaster.includes(sha)
-          ? skipMaster.filter((a) => a !== sha)
-          : [...skipMaster, sha];
-        setSkipMaster(newData);
-      } else {
-        const newData = skipDevelop.includes(sha)
-          ? skipDevelop.filter((a) => a !== sha)
-          : [...skipDevelop, sha];
-        setSkipDevelop(newData);
-      }
-    },
-    [skipMaster, skipDevelop, setSkipMaster, setSkipDevelop]
+  // Commit comparison
+  const { branch1NetCommits, branch2NetCommits } = useCommitComparison(
+    branch1Commits,
+    branch2Commits
   );
 
-  // Update pick list
-  const updateToPick = useCallback(
-    (sha, isMaster) => {
-      if (isMaster) {
-        const newData = pickMaster.includes(sha)
-          ? pickMaster.filter((a) => a !== sha)
-          : [...pickMaster, sha];
-        setPickMaster(newData);
-      } else {
-        const newData = pickDevelop.includes(sha)
-          ? pickDevelop.filter((a) => a !== sha)
-          : [...pickDevelop, sha];
-        setPickDevelop(newData);
-      }
-    },
-    [pickMaster, pickDevelop, setPickMaster, setPickDevelop]
+  // Combine commits from both branches for JIRA filtering
+  const allCommitsForJIRA = useMemo(
+    () => [...branch1NetCommits, ...branch2NetCommits],
+    [branch1NetCommits, branch2NetCommits]
   );
+
+  // Update ticket index when commits change
+  useEffect(() => {
+    if (allCommitsForJIRA.length > 0) {
+      updateTicketIndex(allCommitsForJIRA);
+    }
+  }, [allCommitsForJIRA, updateTicketIndex]);
 
   // Handle fetch commits
   const handleFetchCommits = useCallback(async () => {
@@ -119,34 +84,14 @@ const CommitsViewer = () => {
       return;
     }
 
-    const totalCount = Math.min(perPage, 500); // Limit to prevent memory issues
-
-    try {
-      await Promise.all([
-        branch1CommitsHook.fetchAll(totalCount),
-        branch2CommitsHook.fetchAll(totalCount),
-      ]);
-
-      // Reset pagination state
-      setPaginationState({ page: 1, per_page: MAX_PER_PAGE });
-      // Mark that commits have been loaded
-      hasLoadedCommitsRef.current = true;
-    } catch (error) {
-      message.error("Failed to fetch commits. Please try again.");
-    }
-  }, [
-    repos,
-    branch1,
-    branch2,
-    perPage,
-    branch1CommitsHook,
-    branch2CommitsHook,
-  ]);
+    const totalCount = Math.min(perPage, 500);
+    await fetchAllCommits(totalCount);
+  }, [repos, branch1, branch2, perPage, fetchAllCommits]);
 
   // Auto-refetch when branch or repo changes (only if commits were already loaded)
   useEffect(() => {
     // Skip if commits haven't been loaded yet (initial mount)
-    if (!hasLoadedCommitsRef.current) {
+    if (!hasLoadedCommits) {
       prevBranch1Ref.current = branch1;
       prevBranch2Ref.current = branch2;
       prevReposRef.current = repos;
@@ -171,68 +116,38 @@ const CommitsViewer = () => {
 
       // Auto-fetch commits for the new branch/repo
       const totalCount = Math.min(perPage, 500);
-      Promise.all([
-        branch1CommitsHook.fetchAll(totalCount),
-        branch2CommitsHook.fetchAll(totalCount),
-      ])
-        .then(() => {
-          setPaginationState({ page: 1, per_page: MAX_PER_PAGE });
-        })
-        .catch((error) => {
-          message.error("Failed to fetch commits. Please try again.");
-        });
+      fetchAllCommits(totalCount).catch((error) => {
+        message.error("Failed to fetch commits. Please try again.");
+      });
     } else {
       // Update refs even if no change detected (for initial sync)
       prevBranch1Ref.current = branch1;
       prevBranch2Ref.current = branch2;
       prevReposRef.current = repos;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repos, branch1, branch2, perPage]); // Only depend on values - fetchAll functions are stable (memoized)
+  }, [repos, branch1, branch2, perPage, hasLoadedCommits, fetchAllCommits]);
 
   // Handle load more
   const handleLoadMore = useCallback(async () => {
     const nextPage = paginationState.page + 1;
-    const nextState = { ...paginationState, page: nextPage };
+    await loadMoreCommits(nextPage);
+  }, [paginationState.page, loadMoreCommits]);
 
-    try {
-      await Promise.all([
-        branch1CommitsHook.loadMore(nextPage, MAX_PER_PAGE),
-        branch2CommitsHook.loadMore(nextPage, MAX_PER_PAGE),
-      ]);
-
-      setPaginationState(nextState);
-    } catch (error) {
-      message.error("Failed to load more commits. Please try again.");
-    }
-  }, [paginationState, branch1CommitsHook, branch2CommitsHook]);
-
-  // Commit comparison
-  const { branch1NetCommits, branch2NetCommits } = useCommitComparison(
-    branch1CommitsHook.commits,
-    branch2CommitsHook.commits
-  );
-
-  // Combine commits from both branches for JIRA filtering
-  const allCommitsForJIRA = [...branch1NetCommits, ...branch2NetCommits];
-
-  // JIRA filter hook - manages ticket selection and indexing
-  const jiraFilter = useJIRAFilter(allCommitsForJIRA);
-
-  // Handle JIRA ticket click from commit items
+  // Handle JIRA ticket click from commit items (toggle behavior)
   const handleJIRATicketClick = useCallback(
     (ticket) => {
-      // Add ticket to selected list if not already selected
-      if (!jiraFilter.selectedTickets.includes(ticket)) {
-        jiraFilter.setSelectedTickets([...jiraFilter.selectedTickets, ticket]);
+      // Toggle ticket: add if not selected, remove if selected
+      if (selectedTickets.includes(ticket)) {
+        filterStore.removeTicket(ticket);
+      } else {
+        filterStore.addTicket(ticket);
       }
     },
-    [jiraFilter]
+    [selectedTickets, filterStore]
   );
 
-  const isLoading =
-    branch1CommitsHook.isLoading || branch2CommitsHook.isLoading;
-  const hasError = branch1CommitsHook.error || branch2CommitsHook.error;
+  const isLoading = branch1Loading || branch2Loading;
+  const hasError = branch1Error || branch2Error;
 
   return (
     <div className="p-4">
@@ -340,16 +255,14 @@ const CommitsViewer = () => {
                 Unable to fetch commits from GitHub. Please check the following:
               </p>
               <ul className="list-disc list-inside space-y-1 mb-2">
-                {branch1CommitsHook.error && (
+                {branch1Error && (
                   <li>
-                    <strong>{branch1} branch:</strong>{" "}
-                    {branch1CommitsHook.error}
+                    <strong>{branch1} branch:</strong> {branch1Error}
                   </li>
                 )}
-                {branch2CommitsHook.error && (
+                {branch2Error && (
                   <li>
-                    <strong>{branch2} branch:</strong>{" "}
-                    {branch2CommitsHook.error}
+                    <strong>{branch2} branch:</strong> {branch2Error}
                   </li>
                 )}
               </ul>
@@ -413,6 +326,15 @@ const CommitsViewer = () => {
           />
         )}
 
+      {/* JIRA Ticket Quick Search - Shared between branches */}
+      {(branch1NetCommits.length > 0 || branch2NetCommits.length > 0) &&
+        ticketIndex &&
+        Object.keys(ticketIndex).length > 0 && (
+          <div className="mb-4">
+            <JIRATicketQuickSearch ticketIndex={ticketIndex} />
+          </div>
+        )}
+
       {/* Show branches comparison if commits are loaded */}
       {(branch1NetCommits.length > 0 || branch2NetCommits.length > 0) && (
         <div className="flex space-x-4">
@@ -424,9 +346,8 @@ const CommitsViewer = () => {
               skipList: skipDevelop,
               pickList: pickDevelop,
               storageKey: STORAGE_KEYS.BRANCH1,
-              hasError: !!branch1CommitsHook.error,
+              hasError: !!branch1Error,
               isMaster: false,
-              commitsHook: branch1CommitsHook,
             },
             {
               branch: branch2,
@@ -435,9 +356,8 @@ const CommitsViewer = () => {
               skipList: skipMaster,
               pickList: pickMaster,
               storageKey: STORAGE_KEYS.BRANCH2,
-              hasError: !!branch2CommitsHook.error,
+              hasError: !!branch2Error,
               isMaster: true,
-              commitsHook: branch2CommitsHook,
             },
           ].map((v, index) => {
             const sourceBranch = v.branch;
@@ -467,8 +387,6 @@ const CommitsViewer = () => {
                 >
                   <BranchItem
                     repos={repos}
-                    updateToSkip={updateToSkip}
-                    updateToPick={updateToPick}
                     branch={v.branch}
                     setBranch={v.setBranch}
                     commits={v.commits}
@@ -479,10 +397,10 @@ const CommitsViewer = () => {
                     targetBranch={index === 0 ? branch2 : branch1}
                     isMaster={v.isMaster}
                     onJIRATicketClick={handleJIRATicketClick}
-                    selectedTickets={jiraFilter.selectedTickets}
-                    setSelectedTickets={jiraFilter.setSelectedTickets}
+                    selectedTickets={selectedTickets}
+                    setSelectedTickets={setSelectedTickets}
                     allCommitsForJIRA={allCommitsForJIRA}
-                    sharedTicketIndex={jiraFilter.ticketIndex}
+                    sharedTicketIndex={ticketIndex}
                   />
                 </Card>
               </div>

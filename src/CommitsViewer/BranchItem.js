@@ -9,16 +9,15 @@ import { SearchAndFilter } from "../components/SearchAndFilter";
 import { StickyContextBar } from "../components/StickyContextBar";
 import { PRSummary } from "../components/PRSummary";
 import { DEFAULT_BRANCH_OPTIONS } from "../config/constants";
+import { useCommitsStore } from "../stores/useCommitsStore";
+import { useFilterStore } from "../stores/useFilterStore";
+import { filterCommitsByTickets } from "../utils/ticketUtils";
 
 export const BranchItem = ({
   repos,
-  updateToSkip,
-  updateToPick,
   branch,
   setBranch,
   commits,
-  skipList,
-  pickList,
   storageKey,
   hasError,
   targetBranch,
@@ -29,57 +28,83 @@ export const BranchItem = ({
   allCommitsForJIRA,
   sharedTicketIndex,
 }) => {
-  const [selectedCommitIndexs, setSelectedCommitIndexs] = useState([]);
+  // Zustand stores
+  const commitsStore = useCommitsStore();
+  const filterStore = useFilterStore();
+
+  // Get skip/pick lists from store
+  const skipList = commitsStore.getSkipList(isMaster);
+  const pickList = commitsStore.getPickList(isMaster);
+
+  // Get filter state from store
+  const filterState = filterStore.getFilterState(isMaster);
+  const activePRFilter = filterStore.getActivePRFilter(isMaster);
+  const selectedCommitSHAs = filterStore.getSelectedCommits(isMaster);
+
+  // Local state for filtered commits (computed from commits + filters)
   const [filteredCommits, setFilteredCommits] = useState(commits);
   const [baseFilteredCommits, setBaseFilteredCommits] = useState(commits);
-  const [filterState, setFilterState] = useState({
-    searchText: "",
-    statusFilter: "all",
-    pickStatusFilter: "all",
-  });
   const [clearFiltersTrigger, setClearFiltersTrigger] = useState(0);
-  const [activePRFilter, setActivePRFilter] = useState(null);
 
-  // Wrapper to apply PR filter on top of SearchAndFilter results
+  // Convert selected SHAs to indices for display
+  const selectedCommitIndexs = useMemo(() => {
+    return filteredCommits
+      .map((commit, index) =>
+        selectedCommitSHAs.includes(commit.sha) ? index : -1
+      )
+      .filter((index) => index !== -1);
+  }, [filteredCommits, selectedCommitSHAs]);
+
+  // Wrapper to apply PR filter and JIRA ticket filter on top of SearchAndFilter results
   const handleFilterChange = useCallback(
     (filtered) => {
       setBaseFilteredCommits(filtered);
-      // Apply PR filter if active
+      applyAllFilters(filtered);
+    },
+    [activePRFilter, selectedTickets, sharedTicketIndex]
+  );
+
+  // Apply all filters: PR filter + JIRA ticket filter
+  const applyAllFilters = useCallback(
+    (baseFiltered) => {
+      let result = baseFiltered;
+
+      // Apply JIRA ticket filter first (if tickets are selected)
+      if (selectedTickets && selectedTickets.length > 0 && sharedTicketIndex) {
+        result = filterCommitsByTickets(
+          result,
+          selectedTickets,
+          sharedTicketIndex
+        );
+      }
+
+      // Then apply PR filter if active
       if (activePRFilter) {
-        const prFiltered = filtered.filter((commit) => {
+        result = result.filter((commit) => {
           const prMatch = commit.commit.message.match(/#(\d+)/);
           return prMatch && prMatch[1] === activePRFilter;
         });
-        setFilteredCommits(prFiltered);
-      } else {
-        setFilteredCommits(filtered);
       }
+
+      setFilteredCommits(result);
     },
-    [activePRFilter]
+    [activePRFilter, selectedTickets, sharedTicketIndex]
   );
 
-  // Re-apply PR filter when it changes
+  // Re-apply filters when they change
   useEffect(() => {
-    if (activePRFilter) {
-      const prFiltered = baseFilteredCommits.filter((commit) => {
-        const prMatch = commit.commit.message.match(/#(\d+)/);
-        return prMatch && prMatch[1] === activePRFilter;
-      });
-      setFilteredCommits(prFiltered);
-    } else {
-      setFilteredCommits(baseFilteredCommits);
-    }
-  }, [activePRFilter, baseFilteredCommits]);
+    applyAllFilters(baseFilteredCommits);
+  }, [activePRFilter, selectedTickets, baseFilteredCommits, applyAllFilters]);
 
   // Reset PR filter when commits change
   useEffect(() => {
-    setActivePRFilter(null);
-  }, [commits]);
+    filterStore.setActivePRFilter(null, isMaster);
+  }, [commits, isMaster]); // filterStore is stable, no need to include it
 
+  // Clear selected commits when branch or commits change
   useEffect(() => {
-    // Clear selected commits when branch or commits change
-    setSelectedCommitIndexs([]);
-  }, [branch, commits]);
+    filterStore.clearSelection(isMaster);
+  }, [branch, commits, isMaster]); // filterStore is stable, no need to include it
 
   // Map filtered commits to original indices for selection
   const filteredToOriginalMap = useMemo(() => {
@@ -94,17 +119,19 @@ export const BranchItem = ({
   }, [filteredCommits, commits]);
 
   const shaList = useMemo(() => {
-    return selectedCommitIndexs
-      .sort((a, b) => b - a)
-      .map((index) => {
-        // Convert filtered index to original commit
-        const originalIndex = filteredToOriginalMap.get(index);
-        return originalIndex !== undefined
-          ? commits[originalIndex]?.sha
-          : filteredCommits[index]?.sha;
+    // Use selected SHAs from store, sorted by commit order (newest first)
+    return selectedCommitSHAs
+      .map((sha) => {
+        const commit = commits.find((c) => c.sha === sha);
+        return commit ? sha : null;
       })
-      .filter(Boolean);
-  }, [selectedCommitIndexs, commits, filteredCommits, filteredToOriginalMap]);
+      .filter(Boolean)
+      .sort((a, b) => {
+        const indexA = commits.findIndex((c) => c.sha === a);
+        const indexB = commits.findIndex((c) => c.sha === b);
+        return indexB - indexA; // Newest first
+      });
+  }, [selectedCommitSHAs, commits]);
 
   // Prepare commits with pick/skip status for filtering
   const commitsWithStatus = useMemo(() => {
@@ -129,14 +156,8 @@ export const BranchItem = ({
   const handleClearFilters = () => {
     // Trigger external clear in SearchAndFilter
     setClearFiltersTrigger((prev) => prev + 1);
-    // Reset filter state
-    setFilterState({
-      searchText: "",
-      statusFilter: "all",
-      pickStatusFilter: "all",
-    });
-    // Clear PR filter
-    setActivePRFilter(null);
+    // Clear filter state in store
+    filterStore.clearFilters(isMaster);
     // Reset filtered commits
     setBaseFilteredCommits(commitsWithStatus);
     setFilteredCommits(commitsWithStatus);
@@ -144,35 +165,43 @@ export const BranchItem = ({
 
   // Handle PR filter
   const handlePRFilter = (prNumber) => {
-    setActivePRFilter(prNumber);
+    filterStore.setActivePRFilter(prNumber, isMaster);
   };
 
   const handleCheckboxClick = (indexVal, e) => {
+    const commit = filteredCommits[indexVal];
+    if (!commit) return;
+
     if (
       e.nativeEvent.shiftKey &&
-      selectedCommitIndexs.length > 0 &&
+      selectedCommitSHAs.length > 0 &&
       e.target.checked
     ) {
-      const lastIndex = selectedCommitIndexs[selectedCommitIndexs.length - 1];
-      const [start, end] = [
-        Math.min(lastIndex, indexVal),
-        Math.max(lastIndex, indexVal),
-      ];
-      const range = Array.from(
-        { length: end - start + 1 },
-        (_, i) => start + i
+      // Find the last selected commit's index
+      const lastSelectedSha = selectedCommitSHAs[selectedCommitSHAs.length - 1];
+      const lastIndex = filteredCommits.findIndex(
+        (c) => c.sha === lastSelectedSha
       );
-      setSelectedCommitIndexs((prev) => {
-        // union of old selection + new range
-        const merged = new Set([...prev, ...range]);
-        return Array.from(merged);
-      });
-    } else {
-      if (e.target.checked) {
-        setSelectedCommitIndexs((prev) => [...prev, indexVal]);
+
+      if (lastIndex !== -1) {
+        const [start, end] = [
+          Math.min(lastIndex, indexVal),
+          Math.max(lastIndex, indexVal),
+        ];
+        // Select all commits in range
+        for (let i = start; i <= end; i++) {
+          const rangeCommit = filteredCommits[i];
+          if (rangeCommit && !selectedCommitSHAs.includes(rangeCommit.sha)) {
+            filterStore.toggleCommitSelection(rangeCommit.sha, isMaster);
+          }
+        }
       } else {
-        setSelectedCommitIndexs((prev) => prev.filter((ii) => ii !== indexVal));
+        // Fallback: just toggle this commit
+        filterStore.toggleCommitSelection(commit.sha, isMaster);
       }
+    } else {
+      // Toggle single commit
+      filterStore.toggleCommitSelection(commit.sha, isMaster);
     }
   };
 
@@ -225,10 +254,10 @@ export const BranchItem = ({
                 onClick={() => {
                   shaList.forEach((sha) => {
                     if (!pickList.includes(sha)) {
-                      updateToPick(sha, isMaster);
+                      commitsStore.togglePick(sha, isMaster);
                     }
                   });
-                  setSelectedCommitIndexs([]);
+                  filterStore.clearSelection(isMaster);
                 }}
               >
                 Mark Selected
@@ -236,7 +265,7 @@ export const BranchItem = ({
               <Button
                 type="link"
                 icon={<ReloadOutlined />}
-                onClick={() => setSelectedCommitIndexs([])}
+                onClick={() => filterStore.clearSelection(isMaster)}
                 size="small"
               >
                 Clear Selection
@@ -284,8 +313,8 @@ export const BranchItem = ({
           commits={commits}
           pickList={pickList}
           skipList={skipList}
-          updateToPick={updateToPick}
-          updateToSkip={updateToSkip}
+          updateToPick={(sha) => commitsStore.togglePick(sha, isMaster)}
+          updateToSkip={(sha) => commitsStore.toggleSkip(sha, isMaster)}
           isMaster={isMaster}
           targetBranch={targetBranch}
           onPRFilter={handlePRFilter}
@@ -302,19 +331,30 @@ export const BranchItem = ({
         <SearchAndFilter
           commits={commitsWithStatus}
           onFilterChange={handleFilterChange}
-          onFilterStateChange={setFilterState}
+          isMaster={isMaster}
           externalClearTrigger={clearFiltersTrigger}
         />
       )}
 
       {/* Filtered Results Count */}
       {commits.length > 0 &&
-        (filteredCommits.length !== commits.length || activePRFilter) && (
-          <div className="mb-3 text-sm text-gray-600 flex items-center gap-2">
+        (filteredCommits.length !== commits.length ||
+          activePRFilter ||
+          (selectedTickets && selectedTickets.length > 0)) && (
+          <div className="mb-3 text-sm text-gray-600 flex items-center gap-2 flex-wrap">
             <span>
               Showing <strong>{filteredCommits.length}</strong> of{" "}
               <strong>{commits.length}</strong> commits
             </span>
+            {selectedTickets && selectedTickets.length > 0 && (
+              <>
+                <span>•</span>
+                <span>
+                  Filtered by {selectedTickets.length} JIRA ticket
+                  {selectedTickets.length > 1 ? "s" : ""}
+                </span>
+              </>
+            )}
             {activePRFilter && (
               <>
                 <span>•</span>
@@ -322,7 +362,7 @@ export const BranchItem = ({
                 <Button
                   type="link"
                   size="small"
-                  onClick={() => setActivePRFilter(null)}
+                  onClick={() => filterStore.setActivePRFilter(null, isMaster)}
                   className="p-0 h-auto"
                 >
                   Clear PR filter
@@ -364,11 +404,15 @@ export const BranchItem = ({
                 index={displayIndex}
                 isDup={commit.isDup}
                 isSkip={skipList.includes(commit.sha)}
-                updateToSkip={() => updateToSkip(commit.sha, isMaster)}
+                updateToSkip={() =>
+                  commitsStore.toggleSkip(commit.sha, isMaster)
+                }
                 isPick={pickList.includes(commit.sha)}
-                updateToPick={() => updateToPick(commit.sha, isMaster)}
+                updateToPick={() =>
+                  commitsStore.togglePick(commit.sha, isMaster)
+                }
                 targetBranch={targetBranch}
-                isSelected={selectedCommitIndexs.includes(filteredIndex)}
+                isSelected={selectedCommitSHAs.includes(commit.sha)}
                 onCheckboxChange={(e) => handleCheckboxClick(filteredIndex, e)}
                 onJIRATicketClick={onJIRATicketClick}
                 selectedTickets={selectedTickets}
@@ -383,13 +427,9 @@ export const BranchItem = ({
 
 BranchItem.propTypes = {
   repos: PropTypes.string.isRequired,
-  updateToSkip: PropTypes.func.isRequired,
-  updateToPick: PropTypes.func.isRequired,
   branch: PropTypes.string.isRequired,
   setBranch: PropTypes.func.isRequired,
   commits: PropTypes.array.isRequired,
-  skipList: PropTypes.array.isRequired,
-  pickList: PropTypes.array.isRequired,
   storageKey: PropTypes.string.isRequired,
   hasError: PropTypes.bool,
   targetBranch: PropTypes.string.isRequired,

@@ -35,6 +35,7 @@ const getApiToken = () => {
 
 /**
  * Create axios instance with default configuration
+ * Uses full GitHub API URL for all requests
  */
 const createApiClient = () => {
   const token = getApiToken();
@@ -44,10 +45,13 @@ const createApiClient = () => {
     headers.Authorization = `Bearer ${token}`;
   }
 
+  // Add required GitHub API headers
+  headers.Accept = "application/vnd.github.v3+json";
+
   return axios.create({
     baseURL: GITHUB_API_BASE_URL,
     headers,
-    timeout: 30000, // 30 seconds
+    timeout: 40000, // 30 seconds
   });
 };
 

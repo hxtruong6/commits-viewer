@@ -21,7 +21,7 @@ import {
   GITHUB_BASE_URL,
   GITHUB_ORG,
 } from "../config/constants";
-import { formatRelativeTime, shortenSha } from "../utils/dateUtils";
+import { formatRelativeTime, formatDate, shortenSha } from "../utils/dateUtils";
 import { normalizeTicketId } from "../utils/ticketUtils";
 import { fetchPRDetails } from "../services/githubService";
 import copy from "copy-to-clipboard";
@@ -119,7 +119,7 @@ const CommitMessageLine = ({
         const tooltipText = isTicketSelected
           ? `Click to remove from filter (or right-click to open JIRA). Currently filtering by this ticket.`
           : onJIRATicketClick
-          ? `Click to filter PRs by this ticket (or right-click to open JIRA)`
+          ? `Click to filter commits by this ticket (or right-click to open JIRA)`
           : "Open JIRA ticket";
 
         parts.push(
@@ -443,9 +443,11 @@ export const CommitItem = ({
               {authorAvatar && <Avatar src={authorAvatar} size={12} />}
               <span className="text-gray-600">{authorLogin}</span>
               <span className="text-gray-300">•</span>
-              <span className="text-gray-500">
-                {formatRelativeTime(authorDate)}
-              </span>
+              <Tooltip title={formatDate(authorDate)}>
+                <span className="text-gray-500 cursor-help">
+                  {formatRelativeTime(authorDate)}
+                </span>
+              </Tooltip>
             </div>
 
             {/* Committer Info - Show if different from author */}
@@ -455,15 +457,17 @@ export const CommitItem = ({
                 <Tooltip
                   title={
                     committerLogin === "web-flow" || committerName === "GitHub"
-                      ? `Merged via GitHub web interface. Original author: ${authorLogin}. Merged on ${formatRelativeTime(
+                      ? `Merged via GitHub web interface. Original author: ${authorLogin}. Merged on ${formatDate(
                           committerDate
-                        )}`
+                        )} (${formatRelativeTime(committerDate)})`
                       : `Committed by ${
                           committerLogin || committerName
-                        } on ${formatRelativeTime(committerDate)}`
+                        } on ${formatDate(committerDate)} (${formatRelativeTime(
+                          committerDate
+                        )})`
                   }
                 >
-                  <span className="text-gray-500 text-xs">
+                  <span className="text-gray-500 text-xs cursor-help">
                     {committerLogin === "web-flow" || committerName === "GitHub"
                       ? "Merged via GitHub"
                       : `Committed by ${committerLogin || committerName}`}

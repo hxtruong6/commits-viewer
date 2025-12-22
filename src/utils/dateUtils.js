@@ -42,8 +42,9 @@ export const formatRelativeTime = (date) => {
 
 /**
  * Format date to readable string
+ * Uses the browser's local timezone
  * @param {string|Date} date - Date string or Date object
- * @returns {string} Formatted date string
+ * @returns {string} Formatted date string (e.g., "Dec 22, 2024, 05:30 PM")
  */
 export const formatDate = (date) => {
   return new Date(date).toLocaleDateString("en-US", {
@@ -52,6 +53,7 @@ export const formatDate = (date) => {
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    // No timeZone specified = uses browser's local timezone
   });
 };
 

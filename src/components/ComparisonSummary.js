@@ -1,12 +1,7 @@
 import { useMemo } from "react";
 import PropTypes from "prop-types";
 import { Card, Statistic, Row, Col, Badge } from "antd";
-import {
-  FileTextOutlined,
-  CheckCircleOutlined,
-  CloseCircleOutlined,
-  StarOutlined,
-} from "@ant-design/icons";
+import { FileTextOutlined } from "@ant-design/icons";
 
 /**
  * Comparison Summary Component
@@ -22,14 +17,7 @@ export const ComparisonSummary = ({
   branch1PickList,
   branch2PickList,
 }) => {
-  // Note: isDup === true means the commit is UNIQUE to this branch (not a duplicate)
-  // Safety checks to ensure we have valid arrays
-  const branch1CommitsArray = Array.isArray(branch1Commits)
-    ? branch1Commits
-    : [];
-  const branch2CommitsArray = Array.isArray(branch2Commits)
-    ? branch2Commits
-    : [];
+  // Safety checks to ensure we have valid arrays (used outside useMemo)
   const branch1SkipListArray = Array.isArray(branch1SkipList)
     ? branch1SkipList
     : [];
@@ -46,6 +34,14 @@ export const ComparisonSummary = ({
   // Memoize calculations to prevent unnecessary recalculations on re-renders
   const stats = useMemo(() => {
     // Note: isDup === true means the commit is UNIQUE to this branch (not a duplicate)
+    // Safety checks to ensure we have valid arrays
+    const branch1CommitsArray = Array.isArray(branch1Commits)
+      ? branch1Commits
+      : [];
+    const branch2CommitsArray = Array.isArray(branch2Commits)
+      ? branch2Commits
+      : [];
+
     const branch1Unique = branch1CommitsArray.filter(
       (c) => c && c.isDup === true
     ).length;
@@ -61,7 +57,7 @@ export const ComparisonSummary = ({
       branch1Total,
       branch2Total,
     };
-  }, [branch1CommitsArray, branch2CommitsArray]);
+  }, [branch1Commits, branch2Commits]);
 
   const { branch1Unique, branch2Unique, branch1Total, branch2Total } = stats;
 

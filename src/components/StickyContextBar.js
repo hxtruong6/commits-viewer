@@ -8,7 +8,6 @@ import {
   FilterOutlined,
   StarFilled,
   CloseCircleOutlined,
-  CheckCircleOutlined,
 } from "@ant-design/icons";
 
 /**

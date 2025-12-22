@@ -1,134 +1,124 @@
-import { useState, useMemo, useEffect } from "react";
+import { useEffect, useCallback } from "react";
 import PropTypes from "prop-types";
-import { Input, Select, Space, Button, Badge, Tooltip } from "antd";
+import { Input, Select, Space, Button, Badge } from "antd";
 import {
   SearchOutlined,
   ClearOutlined,
   FilterOutlined,
-  QuestionCircleOutlined,
 } from "@ant-design/icons";
+import { useFilterStore } from "../stores/useFilterStore";
 
 const { Search } = Input;
 
 /**
  * Search and Filter Component for Commits
+ * Now uses Zustand filter store for state management
  */
 export const SearchAndFilter = ({
   commits,
   onFilterChange,
   searchPlaceholder = "Search by commit message, PR, or author...",
-  onFilterStateChange, // Callback to expose filter state to parent
+  isMaster = false, // Required to know which branch's filter state to use
   externalClearTrigger, // External trigger to clear filters
 }) => {
-  const [searchText, setSearchText] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [pickStatusFilter, setPickStatusFilter] = useState("all");
+  const filterStore = useFilterStore();
 
-  // Expose filter state to parent component
-  useEffect(() => {
-    if (onFilterStateChange) {
-      onFilterStateChange({
-        searchText,
-        statusFilter,
-        pickStatusFilter,
-      });
-    }
-  }, [searchText, statusFilter, pickStatusFilter, onFilterStateChange]);
+  // Get filter state from store
+  const searchText = filterStore.getSearchText(isMaster);
+  const statusFilter = filterStore.getStatusFilter(isMaster);
+  const pickStatusFilter = filterStore.getPickStatusFilter(isMaster);
 
   // Handle external clear trigger
   useEffect(() => {
     if (externalClearTrigger) {
-      setSearchText("");
-      setStatusFilter("all");
-      setPickStatusFilter("all");
+      filterStore.clearFilters(isMaster);
       onFilterChange(commits);
-      if (onFilterStateChange) {
-        onFilterStateChange({
-          searchText: "",
-          statusFilter: "all",
-          pickStatusFilter: "all",
+    }
+  }, [externalClearTrigger, commits, onFilterChange, isMaster, filterStore]);
+
+  const applyFilters = useCallback(
+    (search, status, pickStatus) => {
+      let filtered = commits;
+
+      // Search filter
+      if (search) {
+        const searchLower = search.toLowerCase();
+        filtered = filtered.filter((commit) => {
+          const message = commit.commit.message.toLowerCase();
+          const author = commit.commit.author.name.toLowerCase();
+          const sha = commit.sha.toLowerCase();
+          const prMatch = commit.commit.message.match(/#(\d+)/);
+          const prNumber = prMatch ? prMatch[1] : "";
+
+          // Also search for PR in format "PR #123" or just "123"
+          const searchIsPrNumber = /^#?\d+$/.test(search.trim());
+          const searchPrNumber = search.trim().replace(/^#/, "");
+
+          return (
+            message.includes(searchLower) ||
+            author.includes(searchLower) ||
+            sha.includes(searchLower) ||
+            (searchIsPrNumber && prNumber === searchPrNumber) ||
+            prNumber.includes(searchPrNumber)
+          );
         });
       }
-    }
-  }, [externalClearTrigger, commits, onFilterChange, onFilterStateChange]);
+
+      // Status filter (Unique/Duplicate)
+      if (status !== "all") {
+        filtered = filtered.filter((commit) => {
+          if (status === "unique") return commit.isDup === true;
+          if (status === "duplicate") return commit.isDup === false;
+          return true;
+        });
+      }
+
+      // Pick status filter
+      if (pickStatus !== "all") {
+        filtered = filtered.filter((commit) => {
+          if (pickStatus === "picked") return commit.isPicked === true;
+          if (pickStatus === "skipped") return commit.isSkipped === true;
+          if (pickStatus === "none")
+            return !commit.isPicked && !commit.isSkipped;
+          return true;
+        });
+      }
+
+      onFilterChange(filtered);
+    },
+    [commits, onFilterChange]
+  );
 
   const handleSearch = (value) => {
-    setSearchText(value);
-    applyFilters(value, statusFilter, pickStatusFilter);
+    filterStore.setSearchText(value, isMaster);
+    // Get updated values from store and apply filters
+    const currentStatusFilter = filterStore.getStatusFilter(isMaster);
+    const currentPickStatusFilter = filterStore.getPickStatusFilter(isMaster);
+    applyFilters(value, currentStatusFilter, currentPickStatusFilter);
   };
 
   const handleStatusFilter = (value) => {
-    setStatusFilter(value);
-    applyFilters(searchText, value, pickStatusFilter);
+    filterStore.setStatusFilter(value, isMaster);
+    const currentSearchText = filterStore.getSearchText(isMaster);
+    const currentPickStatusFilter = filterStore.getPickStatusFilter(isMaster);
+    applyFilters(currentSearchText, value, currentPickStatusFilter);
   };
 
   const handlePickStatusFilter = (value) => {
-    setPickStatusFilter(value);
-    applyFilters(searchText, statusFilter, value);
+    filterStore.setPickStatusFilter(value, isMaster);
+    const currentSearchText = filterStore.getSearchText(isMaster);
+    const currentStatusFilter = filterStore.getStatusFilter(isMaster);
+    applyFilters(currentSearchText, currentStatusFilter, value);
   };
 
-  const applyFilters = (search, status, pickStatus) => {
-    let filtered = commits;
-
-    // Search filter
-    if (search) {
-      const searchLower = search.toLowerCase();
-      filtered = filtered.filter((commit) => {
-        const message = commit.commit.message.toLowerCase();
-        const author = commit.commit.author.name.toLowerCase();
-        const sha = commit.sha.toLowerCase();
-        const prMatch = commit.commit.message.match(/#(\d+)/);
-        const prNumber = prMatch ? prMatch[1] : "";
-
-        // Also search for PR in format "PR #123" or just "123"
-        const searchIsPrNumber = /^#?\d+$/.test(search.trim());
-        const searchPrNumber = search.trim().replace(/^#/, "");
-
-        return (
-          message.includes(searchLower) ||
-          author.includes(searchLower) ||
-          sha.includes(searchLower) ||
-          (searchIsPrNumber && prNumber === searchPrNumber) ||
-          prNumber.includes(searchPrNumber)
-        );
-      });
-    }
-
-    // Status filter (Unique/Duplicate)
-    if (status !== "all") {
-      filtered = filtered.filter((commit) => {
-        if (status === "unique") return commit.isDup === true;
-        if (status === "duplicate") return commit.isDup === false;
-        return true;
-      });
-    }
-
-    // Pick status filter
-    if (pickStatus !== "all") {
-      filtered = filtered.filter((commit) => {
-        if (pickStatus === "picked") return commit.isPicked === true;
-        if (pickStatus === "skipped") return commit.isSkipped === true;
-        if (pickStatus === "none") return !commit.isPicked && !commit.isSkipped;
-        return true;
-      });
-    }
-
-    onFilterChange(filtered);
-  };
+  // Apply filters when store state changes (for external updates)
+  useEffect(() => {
+    applyFilters(searchText, statusFilter, pickStatusFilter);
+  }, [searchText, statusFilter, pickStatusFilter, applyFilters]);
 
   const handleClear = () => {
-    setSearchText("");
-    setStatusFilter("all");
-    setPickStatusFilter("all");
+    filterStore.clearFilters(isMaster);
     onFilterChange(commits);
-    // Notify parent of cleared state
-    if (onFilterStateChange) {
-      onFilterStateChange({
-        searchText: "",
-        statusFilter: "all",
-        pickStatusFilter: "all",
-      });
-    }
   };
 
   const hasActiveFilters =
@@ -215,6 +205,6 @@ SearchAndFilter.propTypes = {
   commits: PropTypes.array.isRequired,
   onFilterChange: PropTypes.func.isRequired,
   searchPlaceholder: PropTypes.string,
-  onFilterStateChange: PropTypes.func, // Callback to expose filter state
+  isMaster: PropTypes.bool.isRequired, // Required to know which branch's filter state
   externalClearTrigger: PropTypes.any, // External trigger to clear filters
 };

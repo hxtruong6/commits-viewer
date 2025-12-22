@@ -19,40 +19,11 @@ import {
   StarFilled,
   StarOutlined,
   CloseCircleFilled,
-  MoreOutlined,
   FilterOutlined,
 } from "@ant-design/icons";
-import { PR_REGEX } from "../config/constants";
 import copy from "copy-to-clipboard";
-import { useJIRAFilter } from "../hooks/useJIRAFilter";
 import { usePRFilter } from "../hooks/usePRFilter";
-import { JIRAFilterSelector } from "./JIRAFilterSelector";
-
-/**
- * Extract PR numbers from commits
- */
-const extractPRs = (commits) => {
-  const prMap = new Map();
-
-  commits.forEach((commit) => {
-    const prMatch = commit.commit.message.match(PR_REGEX);
-    if (prMatch) {
-      const prNumber = prMatch[1];
-      if (!prMap.has(prNumber)) {
-        prMap.set(prNumber, {
-          number: prNumber,
-          commits: [],
-          isPicked: false,
-          isSkipped: false,
-        });
-      }
-      const prInfo = prMap.get(prNumber);
-      prInfo.commits.push(commit.sha);
-    }
-  });
-
-  return Array.from(prMap.values());
-};
+import { useFilterStore } from "../stores/useFilterStore";
 
 /**
  * PR Summary Component
@@ -82,32 +53,23 @@ export const PRSummary = ({
   // Initialize showAllPRs - will be updated based on hasActionPRs after we calculate it
   const [showAllPRs, setShowAllPRs] = useState(false);
 
-  // Use shared ticket index if provided, otherwise build from commits
-  // If allCommitsForJIRA is provided, use that for more accurate indexing
-  const commitsForIndexing = allCommitsForJIRA || commits;
-  const jiraFilter = useJIRAFilter(commitsForIndexing);
+  // Use filter store for JIRA filter state
+  const filterStore = useFilterStore();
 
-  // Use shared ticket index if provided (from parent), otherwise use the one we built
-  const ticketIndex = sharedTicketIndex || jiraFilter.ticketIndex;
+  // Use shared ticket index if provided (from parent), otherwise use from store
+  const ticketIndex = sharedTicketIndex || filterStore.ticketIndex;
 
-  const prFilter = usePRFilter(
-    commits, // Use current branch commits for PR filtering
-    selectedTickets || jiraFilter.selectedTickets,
-    ticketIndex // Use the shared/combined ticket index
-  );
-
-  // Use selectedTickets from props if provided, otherwise use from hook
+  // Use selectedTickets from props if provided, otherwise use from store
   const effectiveSelectedTickets =
     selectedTickets !== undefined
       ? selectedTickets
-      : jiraFilter.selectedTickets;
-  const effectiveSetSelectedTickets =
-    setSelectedTickets || jiraFilter.setSelectedTickets;
+      : filterStore.selectedTickets;
 
-  // Use available tickets from shared index if provided
-  const availableTickets = sharedTicketIndex
-    ? Object.keys(sharedTicketIndex).sort()
-    : jiraFilter.availableTickets;
+  const prFilter = usePRFilter(
+    commits, // Use current branch commits for PR filtering
+    effectiveSelectedTickets,
+    ticketIndex // Use the shared/combined ticket index
+  );
 
   // Use filtered PRs if filter is active, otherwise use all PRs
   const allPRs = prFilter.allPRs;
@@ -138,7 +100,7 @@ export const PRSummary = ({
     if (hasActionPRs && !showAllPRs) {
       setShowAllPRs(true);
     }
-  }, [hasActionPRs]); // Only run when hasActionPRs changes
+  }, [hasActionPRs, showAllPRs]);
 
   const filteredPickedPRs = pickedPRs;
   const filteredSkippedPRs = skippedPRs;
@@ -407,13 +369,6 @@ git cherry-pick ${cherryPickCmd}`);
         className="mb-4"
         size="small"
       >
-        <JIRAFilterSelector
-          availableTickets={availableTickets}
-          selectedTickets={effectiveSelectedTickets}
-          onTicketsChange={effectiveSetSelectedTickets}
-          onClear={() => effectiveSetSelectedTickets([])}
-          ticketIndex={ticketIndex}
-        />
         <Empty
           image={Empty.PRESENTED_IMAGE_SIMPLE}
           description={
@@ -431,11 +386,13 @@ git cherry-pick ${cherryPickCmd}`);
               <div className="text-sm text-gray-600 mb-4 bg-gray-50 p-3 rounded-lg">
                 <div className="mb-2 font-medium">Selected Tickets:</div>
                 <div className="flex flex-wrap gap-2 mb-3">
-                  {effectiveSelectedTickets.map((ticket) => (
-                    <Tag key={ticket} color="blue" className="text-xs">
-                      {ticket}
-                    </Tag>
-                  ))}
+                  {[...effectiveSelectedTickets]
+                    .sort((a, b) => a.localeCompare(b))
+                    .map((ticket) => (
+                      <Tag key={ticket} color="blue" className="text-xs">
+                        {ticket}
+                      </Tag>
+                    ))}
                 </div>
                 <div className="text-xs text-gray-500 space-y-1">
                   <div>• Check the ticket ID format (e.g., FRONT-1234)</div>
@@ -447,7 +404,7 @@ git cherry-pick ${cherryPickCmd}`);
               <Button
                 type="primary"
                 size="small"
-                onClick={jiraFilter.clearFilter}
+                onClick={filterStore.clearJIRAFilter}
               >
                 Clear Filter
               </Button>
@@ -511,16 +468,6 @@ git cherry-pick ${cherryPickCmd}`);
       size="small"
     >
       <div className="space-y-3">
-        {/* JIRA Filter Selector */}
-        {availableTickets.length > 0 && (
-          <JIRAFilterSelector
-            availableTickets={availableTickets}
-            selectedTickets={effectiveSelectedTickets}
-            onTicketsChange={effectiveSetSelectedTickets}
-            onClear={jiraFilter.clearFilter}
-            ticketIndex={ticketIndex}
-          />
-        )}
         {/* Picked PRs */}
         {pickedPRs.length > 0 && (
           <div className="border border-green-200 rounded-lg p-3 bg-green-50">

@@ -192,3 +192,39 @@ export const filterPRsByTickets = (commits, selectedTickets, ticketIndex) => {
     tickets: Array.from(pr.tickets),
   }));
 };
+
+/**
+ * Filter commits by selected JIRA tickets
+ * @param {Array} commits - All commits
+ * @param {Array<string>} selectedTickets - Array of selected ticket IDs
+ * @param {Object} ticketIndex - Ticket index from buildTicketIndex
+ * @returns {Array} Filtered commits that contain any of the selected tickets
+ */
+export const filterCommitsByTickets = (
+  commits,
+  selectedTickets,
+  ticketIndex
+) => {
+  if (!selectedTickets || selectedTickets.length === 0) {
+    return commits; // Return all commits if no tickets selected
+  }
+
+  // Get all commit SHAs that match selected tickets
+  const matchingSHAs = new Set();
+
+  selectedTickets.forEach((ticket) => {
+    const ticketData = ticketIndex[ticket];
+    if (!ticketData) return;
+
+    // Add commits from PRs
+    ticketData.prs.forEach((prData) => {
+      prData.commits.forEach((sha) => matchingSHAs.add(sha));
+    });
+
+    // Add orphaned commits (commits with tickets but no PR)
+    ticketData.orphanedCommits.forEach((sha) => matchingSHAs.add(sha));
+  });
+
+  // Filter commits that match any selected ticket
+  return commits.filter((commit) => matchingSHAs.has(commit.sha));
+};
