@@ -1,11 +1,20 @@
-import {useRef} from 'react';
-import { Tooltip, Button } from 'antd';
-import {  useState } from 'react';
-import copy from 'copy-to-clipboard';
+import { useRef, useState, useEffect } from "react";
+import PropTypes from "prop-types";
+import { Tooltip, Button } from "antd";
+import copy from "copy-to-clipboard";
 
 export const CopyCherryCommit = ({ sha, targetBranch }) => {
-    const timeoutRef = useRef(null);
+  const timeoutRef = useRef(null);
   const [isCopied, setIsCopied] = useState(false);
+
+  // Cleanup timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+      }
+    };
+  }, []);
 
   const handleCopy = () => {
     copy(`git checkout ${targetBranch}
@@ -22,10 +31,24 @@ git cherry-pick ${sha}`);
   };
 
   return (
-    <Tooltip placement="bottom" title={<span>Copy cherry-pick command to branch <b>{targetBranch}</b></span>}>
-       <Button type="link" onClick={handleCopy}>
-          {isCopied ? 'Copied' : 'Copy'}
-        </Button>
+    <Tooltip
+      placement="bottom"
+      title={
+        <span>
+          Copy cherry-pick command to branch <b>{targetBranch}</b>. Run this in
+          your terminal to cherry-pick the commit. After cherry-picking, push to
+          GitHub and merge through PR interface.
+        </span>
+      }
+    >
+      <Button type="link" onClick={handleCopy}>
+        {isCopied ? "Copied" : "Copy"}
+      </Button>
     </Tooltip>
   );
+};
+
+CopyCherryCommit.propTypes = {
+  sha: PropTypes.string.isRequired,
+  targetBranch: PropTypes.string.isRequired,
 };

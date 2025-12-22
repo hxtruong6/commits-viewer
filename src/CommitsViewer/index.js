@@ -1,206 +1,228 @@
-import { useMemo, useState } from 'react';
-import axios from 'axios';
-import { Button, Spin } from 'antd';
-import { BranchItem } from './BranchItem';
-import { SyncSelect } from './SyncSelect';
-
-const REPOS = 'REPOS';
-const defaultReposOptions = [
-  'frontend',
-  'virtualsmile',
-  'hy-genius',
-];
-
-const PER_PAGE = 'PER_PAGE';
-const BRANCH1 = 'BRANCH1';
-const BRANCH2 = 'BRANCH2';
-
-const SKIP_DEVELOP = 'SKIP_DEVELOP';
-const SKIP_MASTER = 'SKIP_MASTER';
-
-const PICK_DEVELOP = 'PICK_DEVELOP';
-const PICK_MASTER = 'PICK_MASTER';
+import { useState, useCallback } from "react";
+import { Button, Spin, message, Alert } from "antd";
+import { InfoCircleOutlined } from "@ant-design/icons";
+import { BranchItem } from "./BranchItem";
+import { SyncSelect } from "./SyncSelect";
+import {
+  useLocalStorage,
+  useLocalStorageString,
+} from "../hooks/useLocalStorage";
+import { useCommits } from "../hooks/useCommits";
+import { useCommitComparison } from "../hooks/useCommitComparison";
+import {
+  STORAGE_KEYS,
+  DEFAULT_REPOS,
+  DEFAULT_BRANCH,
+  DEFAULT_PER_PAGE,
+  DEFAULT_REPOS_OPTIONS,
+  DEFAULT_BRANCH_OPTIONS,
+  PER_PAGE_OPTIONS,
+  MAX_PER_PAGE,
+} from "../config/constants";
 
 const CommitsViewer = () => {
-  const [repos, setRepos] = useState(localStorage.getItem(REPOS) || 'frontend');
+  // Repository and branch state
+  const [repos, setRepos] = useLocalStorageString(
+    STORAGE_KEYS.REPOS,
+    DEFAULT_REPOS
+  );
+  const [branch1, setBranch1] = useLocalStorageString(
+    STORAGE_KEYS.BRANCH1,
+    DEFAULT_BRANCH
+  );
+  const [branch2, setBranch2] = useLocalStorageString(
+    STORAGE_KEYS.BRANCH2,
+    DEFAULT_BRANCH
+  );
+  const [perPage, setPerPage] = useLocalStorage(
+    STORAGE_KEYS.PER_PAGE,
+    DEFAULT_PER_PAGE
+  );
 
-  const [branch1, setBranch1] = useState(localStorage.getItem(BRANCH1) || 'develop');
-  const [branch2, setBranch2] = useState(localStorage.getItem(BRANCH2) || 'develop');
+  // Skip and pick lists
+  const [skipDevelop, setSkipDevelop] = useLocalStorage(
+    STORAGE_KEYS.SKIP_DEVELOP,
+    []
+  );
+  const [skipMaster, setSkipMaster] = useLocalStorage(
+    STORAGE_KEYS.SKIP_MASTER,
+    []
+  );
+  const [pickDevelop, setPickDevelop] = useLocalStorage(
+    STORAGE_KEYS.PICK_DEVELOP,
+    []
+  );
+  const [pickMaster, setPickMaster] = useLocalStorage(
+    STORAGE_KEYS.PICK_MASTER,
+    []
+  );
 
-  const [argsState, setArgsState] = useState(1);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-  const [branch1Commits, setBranch1Commits] = useState([]);
-  const [branch2Commits, setBranch2Commits] = useState([]);
+  // Commits hooks
+  const branch1CommitsHook = useCommits(repos, branch1);
+  const branch2CommitsHook = useCommits(repos, branch2);
 
-  const [skipDevelop, setSkipDevelop] = useState(JSON.parse(localStorage.getItem(SKIP_DEVELOP) || "[]"));
-  const [skipMaster, setSkipMaster] = useState(JSON.parse(localStorage.getItem(SKIP_MASTER) || "[]"));
+  // Pagination state - Fixed: argsState should be an object, not a number
+  const [paginationState, setPaginationState] = useState({
+    page: 1,
+    per_page: MAX_PER_PAGE,
+  });
 
-  const [perPage, setPerPage] = useState(JSON.parse(localStorage.getItem(PER_PAGE) || '100'));
+  // Update skip list
+  const updateToSkip = useCallback(
+    (sha, isMaster) => {
+      if (isMaster) {
+        const newData = skipMaster.includes(sha)
+          ? skipMaster.filter((a) => a !== sha)
+          : [...skipMaster, sha];
+        setSkipMaster(newData);
+      } else {
+        const newData = skipDevelop.includes(sha)
+          ? skipDevelop.filter((a) => a !== sha)
+          : [...skipDevelop, sha];
+        setSkipDevelop(newData);
+      }
+    },
+    [skipMaster, skipDevelop, setSkipMaster, setSkipDevelop]
+  );
 
-  const updateToSkip = (sha, isMaster) => {
-    if (isMaster) {
-      const newData = skipMaster.includes(sha) ? skipMaster.filter(a => a !== sha) : [...skipMaster, sha];
-      setSkipMaster(newData);
-      localStorage.setItem(SKIP_MASTER, JSON.stringify(newData));
-    } else {
-      const newData = skipDevelop.includes(sha) ? skipDevelop.filter(a => a !== sha) : [...skipDevelop, sha];
-      setSkipDevelop(newData);
-      localStorage.setItem(SKIP_DEVELOP, JSON.stringify(newData));
+  // Update pick list
+  const updateToPick = useCallback(
+    (sha, isMaster) => {
+      if (isMaster) {
+        const newData = pickMaster.includes(sha)
+          ? pickMaster.filter((a) => a !== sha)
+          : [...pickMaster, sha];
+        setPickMaster(newData);
+      } else {
+        const newData = pickDevelop.includes(sha)
+          ? pickDevelop.filter((a) => a !== sha)
+          : [...pickDevelop, sha];
+        setPickDevelop(newData);
+      }
+    },
+    [pickMaster, pickDevelop, setPickMaster, setPickDevelop]
+  );
+
+  // Handle fetch commits
+  const handleFetchCommits = useCallback(async () => {
+    if (!repos || !branch1 || !branch2) {
+      message.warning("Please select repository and branches");
+      return;
     }
-  }
 
-  const [pickDevelop, setPickDevelop] = useState(JSON.parse(localStorage.getItem(PICK_DEVELOP) || "[]"));
-  const [pickMaster, setPickMaster] = useState(JSON.parse(localStorage.getItem(PICK_MASTER) || "[]"));
-
-  const updateToPick = (sha, isMaster) => {
-    if (isMaster) {
-      const newData = pickMaster.includes(sha) ? pickMaster.filter(a => a !== sha) : [...pickMaster, sha];
-      setPickMaster(newData);
-      localStorage.setItem(PICK_MASTER, JSON.stringify(newData));
-    } else {
-      const newData = pickDevelop.includes(sha) ? pickDevelop.filter(a => a !== sha) : [...pickDevelop, sha];
-      setPickDevelop(newData);
-      localStorage.setItem(PICK_DEVELOP, JSON.stringify(newData));
-    }
-  }
-
-  const fetchCommits = async (branch, args) => {
-    const per_pageVal = `per_page=${args.per_page}`;
-    const pageVal = `page=${args.page}`;
-    const queryVal = `?sha=${branch}&${per_pageVal}&${pageVal}`;
+    const totalCount = Math.min(perPage, 500); // Limit to prevent memory issues
 
     try {
-      const response = await axios.get(
-        `https://api.github.com/repos/32S-Dental/${repos}/commits${queryVal}`,
-        {
-          headers: {
-            Authorization: `Bearer ${process.env.REACT_APP_GITHUB_TOKEN}`,
-          },
-        }
-      );
-      return (response.data);
+      await Promise.all([
+        branch1CommitsHook.fetchAll(totalCount),
+        branch2CommitsHook.fetchAll(totalCount),
+      ]);
+
+      // Reset pagination state
+      setPaginationState({ page: 1, per_page: MAX_PER_PAGE });
     } catch (error) {
-      console.error(error);
+      message.error("Failed to fetch commits. Please try again.");
     }
-  };
+  }, [
+    repos,
+    branch1,
+    branch2,
+    perPage,
+    branch1CommitsHook,
+    branch2CommitsHook,
+  ]);
 
-  const [branch1Error, setBranch1Error] = useState(false);
-  const [branch2Error, setBranch2Error] = useState(false);
+  // Handle load more
+  const handleLoadMore = useCallback(async () => {
+    const nextPage = paginationState.page + 1;
+    const nextState = { ...paginationState, page: nextPage };
 
-  const handleFetchCommits = async () => {
-    const per_page = Math.min(perPage, 100);
-    const page_count = perPage <= 100 ? 1 : Math.floor(perPage / 100);
-    setIsLoading(true);
-    setBranch1Error(false);
-    setBranch2Error(false);
-    setBranch1Commits([]);
-    setBranch2Commits([]);
-    const [branch1CommitRes, branch2CommitRes] = await Promise.all([
-      Promise.allSettled([...Array(page_count).keys()].map(i => i + 1).map(n => fetchCommits(branch1, { page: n, per_page }))),
-      Promise.allSettled([...Array(page_count).keys()].map(i => i + 1).map(n => fetchCommits(branch2, { page: n, per_page }))),
-    ]);
-    setIsLoading(false);
-    if (branch1CommitRes.some(v => v.status === 'rejected' || v.value === undefined)) {
-      setBranch1Error(true);
-    } else {
-      setBranch1Commits(branch1CommitRes.map(v => v?.value).flat());
+    try {
+      await Promise.all([
+        branch1CommitsHook.loadMore(nextPage, MAX_PER_PAGE),
+        branch2CommitsHook.loadMore(nextPage, MAX_PER_PAGE),
+      ]);
+
+      setPaginationState(nextState);
+    } catch (error) {
+      message.error("Failed to load more commits. Please try again.");
     }
+  }, [paginationState, branch1CommitsHook, branch2CommitsHook]);
 
-    if (branch2CommitRes.some(v => v.status === 'rejected' || v.value === undefined)) {
-      setBranch2Error(true);
-    } else {
-      setBranch2Commits(branch2CommitRes.map(v => v?.value).flat());
-    }
-  };
+  // Commit comparison
+  const { branch1NetCommits, branch2NetCommits } = useCommitComparison(
+    branch1CommitsHook.commits,
+    branch2CommitsHook.commits
+  );
 
-  const handleLoadMore = async () => {
-    setIsLoadingMore(true);
-    const nextArgsState = { ...argsState, page: argsState.page + 1 };
-    setArgsState(nextArgsState);
-    const [branch1MoreCommit, branch2MoreCommit] = await Promise.all([
-      fetchCommits(branch1, nextArgsState),
-      fetchCommits(branch2, nextArgsState),
-    ]);
-    setIsLoadingMore(false);
-    setBranch1Commits(v => [...v, ...branch1MoreCommit]);
-    setBranch2Commits(v => [...v, ...branch2MoreCommit]);
-  };
-
-  const getUniqueCommitsSha = (commits1, commits2) => {
-    const commitDetails2 = commits2.map(commit => ({
-      message: commit.commit.message,
-      author: commit.commit.author.name,
-      date: commit.commit.author.date,
-    }));
-
-    return commits1
-      .filter(commit1 => {
-        const commit1Details = {
-          message: commit1.commit.message,
-          author: commit1.commit.author.name,
-          date: commit1.commit.author.date,
-        };
-
-        return !commitDetails2.some(
-          commit2 =>
-            commit2.message === commit1Details.message &&
-            commit2.author === commit1Details.author &&
-            new Date(commit2.date).getTime() === new Date(commit1Details.date).getTime()
-        );
-      })
-      .map(v => v.sha);
-  };
-
-  const [uniqueDevelopCommitsSha, uniqueMasterCommitsSha] = useMemo(() => {
-    const d = getUniqueCommitsSha(branch1Commits, branch2Commits);
-    const m = getUniqueCommitsSha(branch2Commits, branch1Commits);
-    return [d, m];
-  }, [branch1Commits, branch2Commits]);
-
-  const branch1NetCommits = useMemo(() => {
-    return branch1Commits.map((v) => {
-      return {
-        ...v,
-        isDup: uniqueDevelopCommitsSha.includes(v.sha),
-      }
-    });
-  }, [branch1Commits, uniqueDevelopCommitsSha]);
-
-  const branch2NetCommits = useMemo(() => {
-    return branch2Commits.map((v) => {
-      return {
-        ...v,
-        isDup: uniqueMasterCommitsSha.includes(v.sha),
-      }
-    });
-  }, [branch2Commits, uniqueMasterCommitsSha]);
+  const isLoading =
+    branch1CommitsHook.isLoading || branch2CommitsHook.isLoading;
+  const hasError = branch1CommitsHook.error || branch2CommitsHook.error;
 
   return (
     <div className="p-4">
-      <div className='py-8 flex items-center w-full gap-4'>
+      <Alert
+        message="Cherry-Pick Tool - Final Merge on GitHub"
+        description={
+          <span>
+            This tool helps you <strong>cherry-pick commits</strong> to prepare
+            your branch. After cherry-picking locally, push your changes and
+            perform the{" "}
+            <strong>
+              final merge through{" "}
+              <a
+                href="https://github.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-blue-600 underline"
+              >
+                GitHub's PR interface
+              </a>
+            </strong>{" "}
+            for proper reviews and audit trail.
+          </span>
+        }
+        type="info"
+        icon={<InfoCircleOutlined />}
+        showIcon
+        className="mb-4"
+        closable
+      />
+      <div className="py-8 flex items-center w-full gap-4">
         <div>Repos:</div>
         <SyncSelect
           value={repos}
           setValue={setRepos}
-          storageValueKey={REPOS}
-          defaultReposOptions={defaultReposOptions}
-          className='w-96'
+          storageValueKey={STORAGE_KEYS.REPOS}
+          defaultReposOptions={DEFAULT_REPOS_OPTIONS}
+          className="w-96"
         />
         <div>Per Page:</div>
         <SyncSelect
           value={perPage}
           setValue={setPerPage}
-          storageValueKey={PER_PAGE}
-          defaultReposOptions={[100, 200, 300, 400, 500, 700]}
-          className='w-24'
+          storageValueKey={STORAGE_KEYS.PER_PAGE}
+          defaultReposOptions={PER_PAGE_OPTIONS}
+          className="w-24"
           hideAddOption
         />
-        <Button type="primary" onClick={handleFetchCommits} >
+        <Button type="primary" onClick={handleFetchCommits}>
           Submit
         </Button>
         <Spin spinning={isLoading} />
       </div>
+
+      {hasError && (
+        <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded text-red-700">
+          {branch1CommitsHook.error && (
+            <div>Branch 1 Error: {branch1CommitsHook.error}</div>
+          )}
+          {branch2CommitsHook.error && (
+            <div>Branch 2 Error: {branch2CommitsHook.error}</div>
+          )}
+        </div>
+      )}
+
       <div className="flex space-x-4">
         {[
           {
@@ -209,20 +231,24 @@ const CommitsViewer = () => {
             commits: branch1NetCommits,
             skipList: skipDevelop,
             pickList: pickDevelop,
-            storageKey: BRANCH1,
-            hasError: branch1Error,
-            isMaster: false
-          }, {
+            storageKey: STORAGE_KEYS.BRANCH1,
+            hasError: !!branch1CommitsHook.error,
+            isMaster: false,
+            commitsHook: branch1CommitsHook,
+          },
+          {
             branch: branch2,
             setBranch: setBranch2,
             commits: branch2NetCommits,
             skipList: skipMaster,
             pickList: pickMaster,
-            storageKey: BRANCH2,
-            hasError: branch2Error,
-            isMaster: true
-          }].map((v, index) =>
-          (<div className="w-1/2" key={v.storageKey}>
+            storageKey: STORAGE_KEYS.BRANCH2,
+            hasError: !!branch2CommitsHook.error,
+            isMaster: true,
+            commitsHook: branch2CommitsHook,
+          },
+        ].map((v, index) => (
+          <div className="w-1/2" key={v.storageKey}>
             <BranchItem
               repos={repos}
               updateToSkip={updateToSkip}
@@ -238,12 +264,20 @@ const CommitsViewer = () => {
               isMaster={v.isMaster}
             />
           </div>
-          ))}
+        ))}
       </div>
-      {branch1NetCommits.length > 0 &&
-        <div className='flex justify-center items-center p-6'>
-          <Button loading={isLoadingMore} onClick={handleLoadMore}>Load more</Button>
-        </div>}
+
+      {branch1NetCommits.length > 0 && (
+        <div className="flex justify-center items-center p-6">
+          <Button
+            loading={isLoading}
+            onClick={handleLoadMore}
+            disabled={hasError}
+          >
+            Load more
+          </Button>
+        </div>
+      )}
     </div>
   );
 };
