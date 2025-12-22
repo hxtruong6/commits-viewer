@@ -2,29 +2,32 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <link rel="icon" href="%PUBLIC_URL%/favicon.ico" />
+    <link rel="icon" type="image/png" sizes="32x32" href="%PUBLIC_URL%/icon/icon_32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="%PUBLIC_URL%/icon/icon_16.png" />
+    <link rel="icon" type="image/png" sizes="64x64" href="%PUBLIC_URL%/icon/icon_64.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#000000" />
     <meta
       name="description"
-      content="Web site created using create-react-app"
+      content="Compare Git commits between branches, identify unique commits, and generate cherry-pick commands. Filter by PR, JIRA tickets, author, or commit message."
     />
-    <link rel="apple-touch-icon" href="%PUBLIC_URL%/logo192.png" />
-    <!--
-      manifest.json provides metadata used when your web app is installed on a
-      user's mobile device or desktop. See https://developers.google.com/web/fundamentals/web-app-manifest/
-    -->
+    <meta name="keywords" content="git, commits, cherry-pick, branch comparison, github, jira, pull request" />
+    <meta name="author" content="DGM" />
+    
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Commits Viewer - Cherry-Pick Helper Tool" />
+    <meta property="og:description" content="Compare Git commits between branches, identify unique commits, and generate cherry-pick commands. Filter by PR, JIRA tickets, author, or commit message." />
+    
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Commits Viewer - Cherry-Pick Helper Tool" />
+    <meta name="twitter:description" content="Compare Git commits between branches, identify unique commits, and generate cherry-pick commands." />
+    
+    <link rel="apple-touch-icon" sizes="256x256" href="%PUBLIC_URL%/icon/icon_256.png" />
+    <link rel="apple-touch-icon" sizes="512x512" href="%PUBLIC_URL%/icon/icon_512.png" />
     <link rel="manifest" href="%PUBLIC_URL%/manifest.json" />
-    <!--
-      Notice the use of %PUBLIC_URL% in the tags above.
-      It will be replaced with the URL of the `public` folder during the build.
-      Only files inside the `public` folder can be referenced from the HTML.
-
-      Unlike "/favicon.ico" or "favicon.ico", "%PUBLIC_URL%/favicon.ico" will
-      work correctly both with client-side routing and a non-root public URL.
-      Learn how to configure a non-root public URL by running `npm run build`.
-    -->
-    <title>React App</title>
+    <title>Commits Viewer - Cherry-Pick Helper Tool</title>
   </head>
   <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>

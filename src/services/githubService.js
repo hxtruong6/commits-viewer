@@ -129,3 +129,29 @@ export const fetchAllCommits = async (repo, branch, totalCount) => {
     throw error;
   }
 };
+
+/**
+ * Fetch PR details including branch name
+ * @param {string} repo - Repository name
+ * @param {string} prNumber - Pull request number
+ * @returns {Promise<Object>} PR details with branch name
+ */
+export const fetchPRDetails = async (repo, prNumber) => {
+  const url = `/repos/${GITHUB_ORG}/${repo}/pulls/${prNumber}`;
+
+  try {
+    const fetchFn = () => apiClient.get(url);
+    const response = await retryWithBackoff(fetchFn, 3, 1000);
+    return {
+      branch: response.data.head.ref, // Source branch name
+      base: response.data.base.ref, // Target branch name
+      title: response.data.title,
+      state: response.data.state,
+    };
+  } catch (error) {
+    const errorDetails = handleApiError(error);
+    logError(errorDetails, `fetchPRDetails(${repo}, ${prNumber})`);
+    // Don't throw - return null so UI can still work without branch name
+    return null;
+  }
+};

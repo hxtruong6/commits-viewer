@@ -1,10 +1,11 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import PropTypes from "prop-types";
-import { Input, Select, Space, Button, Badge } from "antd";
+import { Input, Select, Space, Button, Badge, Tooltip } from "antd";
 import {
   SearchOutlined,
   ClearOutlined,
   FilterOutlined,
+  QuestionCircleOutlined,
 } from "@ant-design/icons";
 
 const { Search } = Input;
@@ -16,10 +17,40 @@ export const SearchAndFilter = ({
   commits,
   onFilterChange,
   searchPlaceholder = "Search by commit message, PR, or author...",
+  onFilterStateChange, // Callback to expose filter state to parent
+  externalClearTrigger, // External trigger to clear filters
 }) => {
   const [searchText, setSearchText] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [pickStatusFilter, setPickStatusFilter] = useState("all");
+
+  // Expose filter state to parent component
+  useEffect(() => {
+    if (onFilterStateChange) {
+      onFilterStateChange({
+        searchText,
+        statusFilter,
+        pickStatusFilter,
+      });
+    }
+  }, [searchText, statusFilter, pickStatusFilter, onFilterStateChange]);
+
+  // Handle external clear trigger
+  useEffect(() => {
+    if (externalClearTrigger) {
+      setSearchText("");
+      setStatusFilter("all");
+      setPickStatusFilter("all");
+      onFilterChange(commits);
+      if (onFilterStateChange) {
+        onFilterStateChange({
+          searchText: "",
+          statusFilter: "all",
+          pickStatusFilter: "all",
+        });
+      }
+    }
+  }, [externalClearTrigger, commits, onFilterChange, onFilterStateChange]);
 
   const handleSearch = (value) => {
     setSearchText(value);
@@ -90,6 +121,14 @@ export const SearchAndFilter = ({
     setStatusFilter("all");
     setPickStatusFilter("all");
     onFilterChange(commits);
+    // Notify parent of cleared state
+    if (onFilterStateChange) {
+      onFilterStateChange({
+        searchText: "",
+        statusFilter: "all",
+        pickStatusFilter: "all",
+      });
+    }
   };
 
   const hasActiveFilters =
@@ -114,7 +153,7 @@ export const SearchAndFilter = ({
 
       <Space direction="vertical" className="w-full" size="middle">
         <Search
-          placeholder={searchPlaceholder}
+          placeholder="Search commits by message, PR number (e.g., 1878), author, or SHA..."
           allowClear
           value={searchText}
           onChange={(e) => handleSearch(e.target.value)}
@@ -129,27 +168,33 @@ export const SearchAndFilter = ({
             <Select
               value={statusFilter}
               onChange={handleStatusFilter}
-              style={{ width: 150 }}
+              style={{ width: 200 }}
               options={[
                 { label: "All", value: "all" },
-                { label: "Unique Only", value: "unique" },
-                { label: "Duplicate Only", value: "duplicate" },
+                {
+                  label: "Can Cherry-Pick",
+                  value: "unique",
+                },
+                {
+                  label: "Already in Target",
+                  value: "duplicate",
+                },
               ]}
             />
           </div>
 
           <div className="flex items-center gap-2">
             <span className="text-sm text-gray-600 min-w-[100px]">
-              Pick Status:
+              Action Status:
             </span>
             <Select
               value={pickStatusFilter}
               onChange={handlePickStatusFilter}
-              style={{ width: 150 }}
+              style={{ width: 200 }}
               options={[
                 { label: "All", value: "all" },
-                { label: "Picked", value: "picked" },
-                { label: "Skipped", value: "skipped" },
+                { label: "Marked for Cherry-Pick", value: "picked" },
+                { label: "Excluded", value: "skipped" },
                 { label: "Not Selected", value: "none" },
               ]}
             />
@@ -170,4 +215,6 @@ SearchAndFilter.propTypes = {
   commits: PropTypes.array.isRequired,
   onFilterChange: PropTypes.func.isRequired,
   searchPlaceholder: PropTypes.string,
+  onFilterStateChange: PropTypes.func, // Callback to expose filter state
+  externalClearTrigger: PropTypes.any, // External trigger to clear filters
 };

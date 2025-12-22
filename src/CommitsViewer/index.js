@@ -1,10 +1,6 @@
-import { useState, useCallback } from "react";
-import { Button, Spin, message, Alert, Card, Tooltip } from "antd";
-import {
-  InfoCircleOutlined,
-  SearchOutlined,
-  QuestionCircleOutlined,
-} from "@ant-design/icons";
+import { useState, useCallback, useEffect, useRef } from "react";
+import { Button, Spin, message, Alert, Card } from "antd";
+import { InfoCircleOutlined, SearchOutlined } from "@ant-design/icons";
 import { BranchItem } from "./BranchItem";
 import { SyncSelect } from "./SyncSelect";
 import { ComparisonSummary } from "../components/ComparisonSummary";
@@ -15,6 +11,7 @@ import {
 } from "../hooks/useLocalStorage";
 import { useCommits } from "../hooks/useCommits";
 import { useCommitComparison } from "../hooks/useCommitComparison";
+import { useJIRAFilter } from "../hooks/useJIRAFilter";
 import {
   STORAGE_KEYS,
   DEFAULT_REPOS,
@@ -73,6 +70,12 @@ const CommitsViewer = () => {
     per_page: MAX_PER_PAGE,
   });
 
+  // Track if commits have been loaded at least once (to enable auto-refetch on branch change)
+  const hasLoadedCommitsRef = useRef(false);
+  const prevBranch1Ref = useRef(branch1);
+  const prevBranch2Ref = useRef(branch2);
+  const prevReposRef = useRef(repos);
+
   // Update skip list
   const updateToSkip = useCallback(
     (sha, isMaster) => {
@@ -126,6 +129,8 @@ const CommitsViewer = () => {
 
       // Reset pagination state
       setPaginationState({ page: 1, per_page: MAX_PER_PAGE });
+      // Mark that commits have been loaded
+      hasLoadedCommitsRef.current = true;
     } catch (error) {
       message.error("Failed to fetch commits. Please try again.");
     }
@@ -137,6 +142,53 @@ const CommitsViewer = () => {
     branch1CommitsHook,
     branch2CommitsHook,
   ]);
+
+  // Auto-refetch when branch or repo changes (only if commits were already loaded)
+  useEffect(() => {
+    // Skip if commits haven't been loaded yet (initial mount)
+    if (!hasLoadedCommitsRef.current) {
+      prevBranch1Ref.current = branch1;
+      prevBranch2Ref.current = branch2;
+      prevReposRef.current = repos;
+      return;
+    }
+
+    // Check if branch or repo actually changed
+    const branch1Changed = prevBranch1Ref.current !== branch1;
+    const branch2Changed = prevBranch2Ref.current !== branch2;
+    const reposChanged = prevReposRef.current !== repos;
+
+    if (
+      (branch1Changed || branch2Changed || reposChanged) &&
+      repos &&
+      branch1 &&
+      branch2
+    ) {
+      // Update refs before fetching to prevent duplicate calls
+      prevBranch1Ref.current = branch1;
+      prevBranch2Ref.current = branch2;
+      prevReposRef.current = repos;
+
+      // Auto-fetch commits for the new branch/repo
+      const totalCount = Math.min(perPage, 500);
+      Promise.all([
+        branch1CommitsHook.fetchAll(totalCount),
+        branch2CommitsHook.fetchAll(totalCount),
+      ])
+        .then(() => {
+          setPaginationState({ page: 1, per_page: MAX_PER_PAGE });
+        })
+        .catch((error) => {
+          message.error("Failed to fetch commits. Please try again.");
+        });
+    } else {
+      // Update refs even if no change detected (for initial sync)
+      prevBranch1Ref.current = branch1;
+      prevBranch2Ref.current = branch2;
+      prevReposRef.current = repos;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repos, branch1, branch2, perPage]); // Only depend on values - fetchAll functions are stable (memoized)
 
   // Handle load more
   const handleLoadMore = useCallback(async () => {
@@ -161,6 +213,23 @@ const CommitsViewer = () => {
     branch2CommitsHook.commits
   );
 
+  // Combine commits from both branches for JIRA filtering
+  const allCommitsForJIRA = [...branch1NetCommits, ...branch2NetCommits];
+
+  // JIRA filter hook - manages ticket selection and indexing
+  const jiraFilter = useJIRAFilter(allCommitsForJIRA);
+
+  // Handle JIRA ticket click from commit items
+  const handleJIRATicketClick = useCallback(
+    (ticket) => {
+      // Add ticket to selected list if not already selected
+      if (!jiraFilter.selectedTickets.includes(ticket)) {
+        jiraFilter.setSelectedTickets([...jiraFilter.selectedTickets, ticket]);
+      }
+    },
+    [jiraFilter]
+  );
+
   const isLoading =
     branch1CommitsHook.isLoading || branch2CommitsHook.isLoading;
   const hasError = branch1CommitsHook.error || branch2CommitsHook.error;
@@ -168,7 +237,7 @@ const CommitsViewer = () => {
   return (
     <div className="p-4">
       <Alert
-        message="Cherry-Pick Preparation Tool"
+        message="Cherry-Pick Helper Tool"
         description={
           <div>
             <p className="mb-2">
@@ -178,24 +247,31 @@ const CommitsViewer = () => {
             </p>
             <ol className="list-decimal list-inside space-y-1 text-sm mb-2">
               <li>
-                <strong>Compare branches</strong> - See which commits are unique
-                to each branch
+                <strong>Compare two branches</strong> - See which commits differ
+                between branches. Commits marked as "Unique to this branch" can
+                be cherry-picked, while "Shared with other branch" commits
+                already exist in both branches.
               </li>
               <li>
-                <strong>Select commits</strong> - Choose commits you want to
-                cherry-pick (use checkboxes or Pick button)
+                <strong>Select commits to cherry-pick</strong> - Use checkboxes
+                to select multiple commits, or use the "Mark for Cherry-Pick"
+                button to mark individual commits. You can also exclude commits
+                you don't want to cherry-pick.
               </li>
               <li>
-                <strong>Copy commands</strong> - Copy the cherry-pick commands
-                to your clipboard
+                <strong>Copy cherry-pick commands</strong> - Click "Copy
+                Command" for a single commit or "Copy X Commands" for multiple
+                selected commits. This copies the git commands to your
+                clipboard.
               </li>
               <li>
-                <strong>Run locally</strong> - Execute the commands in your
-                terminal
+                <strong>Run commands locally</strong> - Paste and execute the
+                commands in your terminal to cherry-pick the commits to the
+                target branch.
               </li>
               <li>
-                <strong>Merge on GitHub</strong> - Push changes and create a
-                Pull Request on{" "}
+                <strong>Create Pull Request on GitHub</strong> - Push your
+                changes and create a Pull Request on{" "}
                 <a
                   href="https://github.com"
                   target="_blank"
@@ -204,7 +280,7 @@ const CommitsViewer = () => {
                 >
                   GitHub
                 </a>{" "}
-                for review and final merge
+                for code review and final merge.
               </li>
             </ol>
             <p className="text-xs text-gray-600 mt-2">
@@ -223,15 +299,7 @@ const CommitsViewer = () => {
       <Card className="mb-4">
         <div className="flex flex-wrap items-center gap-4">
           <div className="flex items-center gap-2">
-            <Tooltip
-              title="Select the GitHub repository you want to compare commits from"
-              placement="top"
-            >
-              <span className="font-medium flex items-center gap-1">
-                Repository
-                <QuestionCircleOutlined className="text-gray-400 text-xs" />
-              </span>
-            </Tooltip>
+            <span className="font-medium">Repository</span>
             <SyncSelect
               value={repos}
               setValue={setRepos}
@@ -241,15 +309,7 @@ const CommitsViewer = () => {
             />
           </div>
           <div className="flex items-center gap-2">
-            <Tooltip
-              title="Number of commits to fetch per page. Higher numbers may take longer to load."
-              placement="top"
-            >
-              <span className="font-medium flex items-center gap-1">
-                Commits per Page
-                <QuestionCircleOutlined className="text-gray-400 text-xs" />
-              </span>
-            </Tooltip>
+            <span className="font-medium">Commits per Page</span>
             <SyncSelect
               value={perPage}
               setValue={setPerPage}
@@ -259,20 +319,15 @@ const CommitsViewer = () => {
               hideAddOption
             />
           </div>
-          <Tooltip
-            title="Click to fetch and compare commits from the selected branches"
-            placement="top"
+          <Button
+            type="primary"
+            icon={<SearchOutlined />}
+            onClick={handleFetchCommits}
+            loading={isLoading}
+            size="large"
           >
-            <Button
-              type="primary"
-              icon={<SearchOutlined />}
-              onClick={handleFetchCommits}
-              loading={isLoading}
-              size="large"
-            >
-              Fetch Commits
-            </Button>
-          </Tooltip>
+            Fetch Commits
+          </Button>
         </div>
       </Card>
 
@@ -282,7 +337,7 @@ const CommitsViewer = () => {
           description={
             <div>
               <p className="mb-2">
-                Unable to fetch commits. Please check the following:
+                Unable to fetch commits from GitHub. Please check the following:
               </p>
               <ul className="list-disc list-inside space-y-1 mb-2">
                 {branch1CommitsHook.error && (
@@ -298,10 +353,27 @@ const CommitsViewer = () => {
                   </li>
                 )}
               </ul>
-              <p className="text-sm mt-2">
-                Common issues: Branch doesn't exist, repository name is
-                incorrect, or network connection problem.
-              </p>
+              <div className="text-sm mt-3 p-3 bg-gray-50 rounded border border-gray-200">
+                <p className="font-medium mb-1">Common issues and solutions:</p>
+                <ul className="list-disc list-inside space-y-1 text-gray-700">
+                  <li>
+                    <strong>Branch doesn't exist:</strong> Verify the branch
+                    name is correct and exists in the repository
+                  </li>
+                  <li>
+                    <strong>Repository name incorrect:</strong> Check that the
+                    repository name matches exactly (case-sensitive)
+                  </li>
+                  <li>
+                    <strong>Network connection problem:</strong> Check your
+                    internet connection and try again
+                  </li>
+                  <li>
+                    <strong>Access denied:</strong> Ensure you have access to
+                    the repository and your GitHub token is valid
+                  </li>
+                </ul>
+              </div>
             </div>
           }
           type="error"
@@ -316,7 +388,7 @@ const CommitsViewer = () => {
       )}
 
       {/* Comparison Summary */}
-      {branch1NetCommits.length > 0 && branch2NetCommits.length > 0 && (
+      {/* {branch1NetCommits.length > 0 && branch2NetCommits.length > 0 && (
         <ComparisonSummary
           branch1Name={branch1}
           branch2Name={branch2}
@@ -327,7 +399,7 @@ const CommitsViewer = () => {
           branch1PickList={pickDevelop}
           branch2PickList={pickMaster}
         />
-      )}
+      )} */}
 
       {/* Show empty state if no commits loaded */}
       {branch1NetCommits.length === 0 &&
@@ -379,18 +451,13 @@ const CommitsViewer = () => {
                         <span className="text-lg font-semibold">
                           Branch: {sourceBranch}
                         </span>
-                        <Tooltip
-                          title={`Commits unique to ${sourceBranch} branch. Select commits to cherry-pick to ${targetBranch}.`}
-                        >
-                          <QuestionCircleOutlined className="text-gray-400" />
-                        </Tooltip>
                       </div>
                       <div className="text-xs text-gray-600 bg-blue-50 px-2 py-1 rounded border border-blue-200">
                         <span className="font-medium">
                           Cherry-pick direction:
                         </span>{" "}
                         <span className="text-blue-700">
-                          FROM <strong>{sourceBranch}</strong> → TO{" "}
+                          Source: <strong>{sourceBranch}</strong> → Target:{" "}
                           <strong>{targetBranch}</strong>
                         </span>
                       </div>
@@ -411,6 +478,11 @@ const CommitsViewer = () => {
                     hasError={v.hasError}
                     targetBranch={index === 0 ? branch2 : branch1}
                     isMaster={v.isMaster}
+                    onJIRATicketClick={handleJIRATicketClick}
+                    selectedTickets={jiraFilter.selectedTickets}
+                    setSelectedTickets={jiraFilter.setSelectedTickets}
+                    allCommitsForJIRA={allCommitsForJIRA}
+                    sharedTicketIndex={jiraFilter.ticketIndex}
                   />
                 </Card>
               </div>
@@ -421,16 +493,14 @@ const CommitsViewer = () => {
 
       {branch1NetCommits.length > 0 && (
         <div className="flex justify-center items-center p-6">
-          <Tooltip title="Load more commits from both branches">
-            <Button
-              loading={isLoading}
-              onClick={handleLoadMore}
-              disabled={hasError}
-              size="large"
-            >
-              Load More Commits
-            </Button>
-          </Tooltip>
+          <Button
+            loading={isLoading}
+            onClick={handleLoadMore}
+            disabled={hasError}
+            size="large"
+          >
+            Load More Commits
+          </Button>
         </div>
       )}
     </div>

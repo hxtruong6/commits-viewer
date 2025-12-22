@@ -50,6 +50,32 @@ export const useCommitComparison = (branch1Commits, branch2Commits) => {
   const [uniqueBranch1CommitsSha, uniqueBranch2CommitsSha] = useMemo(() => {
     const unique1 = getUniqueCommitsSha(branch1Commits, branch2Commits);
     const unique2 = getUniqueCommitsSha(branch2Commits, branch1Commits);
+
+    // Debug logging (only in development mode and only once per unique result to reduce console spam)
+    if (process.env.NODE_ENV === "development") {
+      const logKey = `${branch1Commits.length}-${branch2Commits.length}-${unique1.length}-${unique2.length}`;
+      if (!window._lastComparisonLog || window._lastComparisonLog !== logKey) {
+        console.log("useCommitComparison Debug:", {
+          branch1Total: branch1Commits.length,
+          branch2Total: branch2Commits.length,
+          branch1UniqueCount: unique1.length,
+          branch2UniqueCount: unique2.length,
+          branch1UniqueSample: unique1.slice(0, 5),
+          branch2UniqueSample: unique2.slice(0, 5),
+          verification: {
+            branch1Shared: branch1Commits.length - unique1.length,
+            branch2Shared: branch2Commits.length - unique2.length,
+            note: "Shared commits should be the same if comparison is correct",
+            warning:
+              unique1.length === unique2.length
+                ? "⚠️ Both branches have the same number of unique commits - verify this is correct"
+                : "✓ Unique counts differ as expected",
+          },
+        });
+        window._lastComparisonLog = logKey;
+      }
+    }
+
     return [unique1, unique2];
   }, [branch1Commits, branch2Commits]);
 

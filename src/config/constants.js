@@ -17,6 +17,7 @@ export const STORAGE_KEYS = {
   SKIP_MASTER: "SKIP_MASTER",
   PICK_DEVELOP: "PICK_DEVELOP",
   PICK_MASTER: "PICK_MASTER",
+  JIRA_FILTER_TICKETS: "JIRA_FILTER_TICKETS",
 };
 
 // Default values
@@ -35,12 +36,13 @@ export const DEFAULT_REPOS_OPTIONS = [
 
 export const DEFAULT_BRANCH_OPTIONS = ["develop", "master"];
 
-export const PER_PAGE_OPTIONS = [100, 200, 300, 400, 500, 700];
+export const PER_PAGE_OPTIONS = [50, 100, 250, 500];
 
 // API configuration
 export const GITHUB_API_BASE_URL = "https://api.github.com";
 export const MAX_PER_PAGE = 100; // GitHub API limit
 
 // JIRA ticket regex patterns
-export const JIRA_REGEX = /(FRON[T]?[-\s]?\d+)/i;
+// Updated to match: FRONT-342, FRON-342, FRONT 342, FRON 342, and in branch names like FRONT-342-...
+export const JIRA_REGEX = /(FRON[T]?[-\s]?\d+)/gi;
 export const PR_REGEX = /#(\d+)/;

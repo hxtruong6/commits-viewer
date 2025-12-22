@@ -15,14 +15,28 @@ export const EmptyState = ({ onFetch, isLoading, hasError }) => {
           <div>
             <p className="text-lg font-semibold mb-2">Unable to Load Commits</p>
             <p className="text-gray-600 mb-4">
-              There was an error fetching commits. Please check:
+              There was an error fetching commits from GitHub. Please verify:
             </p>
             <ul className="text-left text-gray-600 list-disc list-inside space-y-1 mb-4">
-              <li>The repository name is correct</li>
-              <li>The branch names exist in the repository</li>
-              <li>Your network connection is working</li>
-              <li>You have access to the repository</li>
+              <li>
+                <strong>Repository name</strong> is correct and matches exactly
+                (case-sensitive)
+              </li>
+              <li>
+                <strong>Branch names</strong> exist in the repository
+              </li>
+              <li>
+                <strong>Network connection</strong> is working properly
+              </li>
+              <li>
+                <strong>Access permissions</strong> - you have access to the
+                repository
+              </li>
             </ul>
+            <p className="text-xs text-gray-500 mb-4">
+              If the issue persists, check your GitHub token permissions or
+              contact your repository administrator.
+            </p>
             <Button
               type="primary"
               icon={<SearchOutlined />}
@@ -58,7 +72,10 @@ export const EmptyState = ({ onFetch, isLoading, hasError }) => {
                     Choose two branches to compare (e.g., develop and master)
                   </li>
                   <li>Click "Fetch Commits" to load the commit history</li>
-                  <li>Review unique commits and cherry-pick as needed</li>
+                  <li>
+                    Review commits unique to each branch and mark them for
+                    cherry-picking as needed
+                  </li>
                 </ol>
               </div>
             </div>

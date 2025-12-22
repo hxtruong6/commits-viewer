@@ -1,11 +1,11 @@
+import { useMemo } from "react";
 import PropTypes from "prop-types";
-import { Card, Statistic, Row, Col, Badge, Tooltip } from "antd";
+import { Card, Statistic, Row, Col, Badge } from "antd";
 import {
   FileTextOutlined,
   CheckCircleOutlined,
   CloseCircleOutlined,
   StarOutlined,
-  InfoCircleOutlined,
 } from "@ant-design/icons";
 
 /**
@@ -22,26 +22,51 @@ export const ComparisonSummary = ({
   branch1PickList,
   branch2PickList,
 }) => {
-  const branch1Unique = branch1Commits.filter((c) => c.isDup).length;
-  const branch2Unique = branch2Commits.filter((c) => c.isDup).length;
-  const branch1Total = branch1Commits.length;
-  const branch2Total = branch2Commits.length;
+  // Note: isDup === true means the commit is UNIQUE to this branch (not a duplicate)
+  // Safety checks to ensure we have valid arrays
+  const branch1CommitsArray = Array.isArray(branch1Commits)
+    ? branch1Commits
+    : [];
+  const branch2CommitsArray = Array.isArray(branch2Commits)
+    ? branch2Commits
+    : [];
+  const branch1SkipListArray = Array.isArray(branch1SkipList)
+    ? branch1SkipList
+    : [];
+  const branch2SkipListArray = Array.isArray(branch2SkipList)
+    ? branch2SkipList
+    : [];
+  const branch1PickListArray = Array.isArray(branch1PickList)
+    ? branch1PickList
+    : [];
+  const branch2PickListArray = Array.isArray(branch2PickList)
+    ? branch2PickList
+    : [];
+
+  // Memoize calculations to prevent unnecessary recalculations on re-renders
+  const stats = useMemo(() => {
+    // Note: isDup === true means the commit is UNIQUE to this branch (not a duplicate)
+    const branch1Unique = branch1CommitsArray.filter(
+      (c) => c && c.isDup === true
+    ).length;
+    const branch2Unique = branch2CommitsArray.filter(
+      (c) => c && c.isDup === true
+    ).length;
+    const branch1Total = branch1CommitsArray.length;
+    const branch2Total = branch2CommitsArray.length;
+
+    return {
+      branch1Unique,
+      branch2Unique,
+      branch1Total,
+      branch2Total,
+    };
+  }, [branch1CommitsArray, branch2CommitsArray]);
+
+  const { branch1Unique, branch2Unique, branch1Total, branch2Total } = stats;
 
   return (
-    <Card
-      title={
-        <div className="flex items-center gap-2">
-          <span>Comparison Summary</span>
-          <Tooltip
-            title="Overview of commits in each branch. Unique commits are those that exist in one branch but not the other."
-            placement="top"
-          >
-            <InfoCircleOutlined className="text-gray-400 text-sm" />
-          </Tooltip>
-        </div>
-      }
-      className="mb-4"
-    >
+    <Card title="Comparison Summary" className="mb-4">
       <Row gutter={[16, 16]}>
         {/* Branch 1 Stats */}
         <Col xs={24} sm={12} lg={6}>
@@ -58,26 +83,15 @@ export const ComparisonSummary = ({
               valueStyle={{ color: "#1890ff" }}
             />
             <div className="mt-2">
-              <Tooltip title="Commits that exist only in this branch">
-                <Badge
-                  status="processing"
-                  text={`${branch1Unique} unique`}
-                  className="text-xs cursor-help"
-                />
-              </Tooltip>
+              <Badge
+                status="processing"
+                text={`${branch1Unique} can cherry-pick`}
+                className="text-xs"
+              />
             </div>
             <div className="mt-1 text-xs text-gray-500">
-              <Tooltip title="Number of commits marked as skipped">
-                <span className="cursor-help">
-                  {branch1SkipList.length} skipped
-                </span>
-              </Tooltip>{" "}
-              •{" "}
-              <Tooltip title="Number of commits marked as picked">
-                <span className="cursor-help">
-                  {branch1PickList.length} picked
-                </span>
-              </Tooltip>
+              <span>{branch1SkipListArray.length} excluded</span> •{" "}
+              <span>{branch1PickListArray.length} marked for cherry-pick</span>
             </div>
           </Card>
         </Col>
@@ -97,26 +111,15 @@ export const ComparisonSummary = ({
               valueStyle={{ color: "#1890ff" }}
             />
             <div className="mt-2">
-              <Tooltip title="Commits that exist only in this branch">
-                <Badge
-                  status="processing"
-                  text={`${branch2Unique} unique`}
-                  className="text-xs cursor-help"
-                />
-              </Tooltip>
+              <Badge
+                status="processing"
+                text={`${branch2Unique} can cherry-pick`}
+                className="text-xs"
+              />
             </div>
             <div className="mt-1 text-xs text-gray-500">
-              <Tooltip title="Number of commits marked as skipped">
-                <span className="cursor-help">
-                  {branch2SkipList.length} skipped
-                </span>
-              </Tooltip>{" "}
-              •{" "}
-              <Tooltip title="Number of commits marked as picked">
-                <span className="cursor-help">
-                  {branch2PickList.length} picked
-                </span>
-              </Tooltip>
+              <span>{branch2SkipListArray.length} excluded</span> •{" "}
+              <span>{branch2PickListArray.length} marked for cherry-pick</span>
             </div>
           </Card>
         </Col>
@@ -147,17 +150,19 @@ export const ComparisonSummary = ({
             <Col span={12}>
               <div className="text-center p-2 bg-orange-50 rounded">
                 <div className="text-lg font-semibold text-orange-600">
-                  {branch1PickList.length + branch2PickList.length}
+                  {branch1PickListArray.length + branch2PickListArray.length}
                 </div>
-                <div className="text-xs text-gray-600">Total Picked</div>
+                <div className="text-xs text-gray-600">
+                  Total Marked for Cherry-Pick
+                </div>
               </div>
             </Col>
             <Col span={12}>
               <div className="text-center p-2 bg-gray-50 rounded">
                 <div className="text-lg font-semibold text-gray-600">
-                  {branch1SkipList.length + branch2SkipList.length}
+                  {branch1SkipListArray.length + branch2SkipListArray.length}
                 </div>
-                <div className="text-xs text-gray-600">Total Skipped</div>
+                <div className="text-xs text-gray-600">Total Excluded</div>
               </div>
             </Col>
           </Row>

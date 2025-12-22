@@ -1,14 +1,15 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import PropTypes from "prop-types";
 import { Button, Checkbox, Badge, Tooltip, Avatar } from "antd";
 import {
-  CopyOutlined,
   StarOutlined,
   StarFilled,
   CloseOutlined,
   CheckOutlined,
   DownOutlined,
   UpOutlined,
+  FilterOutlined,
+  GithubOutlined,
 } from "@ant-design/icons";
 import { CopyCherryCommit } from "./CopyCherryCommit";
 import {
@@ -19,13 +20,25 @@ import {
   GITHUB_ORG,
 } from "../config/constants";
 import { formatRelativeTime, shortenSha } from "../utils/dateUtils";
+import { normalizeTicketId } from "../utils/ticketUtils";
+import { fetchPRDetails } from "../services/githubService";
 import copy from "copy-to-clipboard";
 
 /**
  * Parse commit message and render with React components
  * Extracts JIRA tickets and PR numbers, converts them to proper links
  */
-const CommitMessageLine = ({ repos, message, index }) => {
+const CommitMessageLine = ({
+  repos,
+  message,
+  index,
+  onJIRATicketClick,
+  selectedTickets,
+}) => {
+  // Ensure selectedTickets is always an array
+  const safeSelectedTickets = Array.isArray(selectedTickets)
+    ? selectedTickets
+    : [];
   const parts = [];
   let lastIndex = 0;
   let currentIndex = 0;
@@ -36,7 +49,8 @@ const CommitMessageLine = ({ repos, message, index }) => {
 
   // Find JIRA matches
   let jiraMatch;
-  const jiraRegex = new RegExp(JIRA_REGEX.source, JIRA_REGEX.flags + "g");
+  // JIRA_REGEX already has global flag, so use its flags directly without adding "g" again
+  const jiraRegex = new RegExp(JIRA_REGEX.source, JIRA_REGEX.flags);
   while ((jiraMatch = jiraRegex.exec(message)) !== null) {
     jiraMatches.push({
       index: jiraMatch.index,
@@ -78,24 +92,53 @@ const CommitMessageLine = ({ repos, message, index }) => {
 
     // Add the link
     if (match.type === "jira") {
-      const rawTicket = match.text.replace(/\s/, "-");
-      const upperTicket = rawTicket.toUpperCase();
-      const ticket = upperTicket.startsWith("FRONT")
-        ? upperTicket.replace(/^FRONT/, "FRONT")
-        : upperTicket.replace(/^FRON/, "FRON");
-      const jiraUrl = `${JIRA_BASE_URL}/${ticket}`;
+      // Use the same normalization as ticketUtils for consistency
+      const ticket = normalizeTicketId(match.text);
 
-      parts.push(
-        <a
-          key={`jira-${match.index}`}
-          href={jiraUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-blue-600 hover:text-blue-800 underline font-medium"
-        >
-          {match.text}
-        </a>
-      );
+      // Skip if ticket normalization failed
+      if (!ticket) {
+        // Add the text as-is if normalization failed
+        parts.push(<span key={`jira-text-${match.index}`}>{match.text}</span>);
+        currentIndex = match.index + match.length;
+      } else {
+        const jiraUrl = `${JIRA_BASE_URL}/${ticket}`;
+
+        const handleJIRAClick = (e) => {
+          // If onJIRATicketClick is provided, handle click for filtering
+          if (onJIRATicketClick) {
+            e.preventDefault();
+            e.stopPropagation();
+            onJIRATicketClick(ticket);
+          }
+          // Otherwise, let default link behavior happen (open JIRA in new tab)
+        };
+
+        const isTicketSelected = safeSelectedTickets.includes(ticket);
+        const tooltipText = isTicketSelected
+          ? `Click to remove from filter (or right-click to open JIRA). Currently filtering by this ticket.`
+          : onJIRATicketClick
+          ? `Click to filter PRs by this ticket (or right-click to open JIRA)`
+          : "Open JIRA ticket";
+
+        parts.push(
+          <a
+            key={`jira-${match.index}`}
+            href={jiraUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={handleJIRAClick}
+            className={`underline font-medium cursor-pointer transition-all ${
+              isTicketSelected
+                ? "text-blue-700 hover:text-blue-900 font-semibold bg-blue-100 px-1 rounded"
+                : "text-blue-600 hover:text-blue-800"
+            }`}
+            title={tooltipText}
+          >
+            {match.text}
+            {isTicketSelected && <FilterOutlined className="ml-1 text-xs" />}
+          </a>
+        );
+      }
     } else if (match.type === "pr") {
       const prUrl = `${GITHUB_BASE_URL}/${GITHUB_ORG}/${repos}/pull/${match.number}/files`;
       parts.push(
@@ -122,10 +165,29 @@ const CommitMessageLine = ({ repos, message, index }) => {
     }
   }
 
+  // Truncate long messages for better readability
+  const MAX_MESSAGE_LENGTH = 100;
+  const shouldTruncate = message.length > MAX_MESSAGE_LENGTH;
+  const displayMessage = shouldTruncate
+    ? message.substring(0, MAX_MESSAGE_LENGTH) + "..."
+    : message;
+
   return (
-    <div className="flex-1 text-sm">
-      <span className="text-gray-500 mr-1">{index + 1}.</span>
-      {parts.length > 0 ? parts : <span>{message}</span>}
+    <div className="flex-1">
+      <Tooltip title={shouldTruncate ? message : null}>
+        <div className="text-base font-medium line-clamp-2">
+          <span className="text-gray-500 mr-1 text-sm">{index + 1}.</span>
+          {parts.length > 0 ? (
+            shouldTruncate ? (
+              <span>{displayMessage}</span>
+            ) : (
+              parts
+            )
+          ) : (
+            <span>{displayMessage}</span>
+          )}
+        </div>
+      </Tooltip>
     </div>
   );
 };
@@ -134,23 +196,34 @@ CommitMessageLine.propTypes = {
   repos: PropTypes.string.isRequired,
   message: PropTypes.string.isRequired,
   index: PropTypes.number.isRequired,
+  onJIRATicketClick: PropTypes.func,
+  selectedTickets: PropTypes.array,
 };
 
 export const CommitItem = ({
   repos,
   commit,
   index,
-  isDup,
-  isSkip,
+  isDup = false,
+  isSkip = false,
   updateToSkip,
-  isPick,
+  isPick = false,
   updateToPick,
   targetBranch,
-  isSelected,
+  isSelected = false,
   onCheckboxChange,
+  onJIRATicketClick,
+  selectedTickets = [],
 }) => {
+  // Ensure selectedTickets is always an array
+  const safeSelectedTickets = Array.isArray(selectedTickets)
+    ? selectedTickets
+    : [];
+
   const [expanded, setExpanded] = useState(false);
   const [shaCopied, setShaCopied] = useState(false);
+  const [prBranchName, setPrBranchName] = useState(null);
+  const [isLoadingBranch, setIsLoadingBranch] = useState(false);
 
   const handleExpand = () => {
     setExpanded(!expanded);
@@ -162,7 +235,7 @@ export const CommitItem = ({
     setTimeout(() => setShaCopied(false), 2000);
   };
 
-  // Extract commit data
+  // Extract commit data first (before useEffect that depends on prNumber)
   const sha = commit.sha;
   const message = commit.commit.message;
   const authorName = commit.commit.author.name;
@@ -171,9 +244,29 @@ export const CommitItem = ({
   const authorLogin = commit.author?.login || authorName;
   const htmlUrl = commit.html_url;
 
-  // Extract PR number from commit message
+  // Extract PR number from commit message (must be before useEffect that uses it)
   const prMatch = message.match(PR_REGEX);
   const prNumber = prMatch ? prMatch[1] : null;
+
+  // Fetch PR branch name lazily when PR badge is visible
+  useEffect(() => {
+    if (prNumber && !prBranchName && !isLoadingBranch) {
+      setIsLoadingBranch(true);
+      fetchPRDetails(repos, prNumber)
+        .then((prDetails) => {
+          if (prDetails && prDetails.branch) {
+            setPrBranchName(prDetails.branch);
+          }
+        })
+        .catch((error) => {
+          console.warn(`Failed to fetch PR branch for #${prNumber}:`, error);
+          // Silently fail - UI will work without branch name
+        })
+        .finally(() => {
+          setIsLoadingBranch(false);
+        });
+    }
+  }, [prNumber, repos, prBranchName, isLoadingBranch]);
   const prUrl = prNumber
     ? `${GITHUB_BASE_URL}/${GITHUB_ORG}/${repos}/pull/${prNumber}`
     : null;
@@ -183,22 +276,26 @@ export const CommitItem = ({
   const defaultLine = lines[0];
   const detailLines = lines.slice(1).join("\n").split("\r\n\r\n");
 
-  // Determine status badge
+  // Determine status badge with simplified, action-oriented labels
   // Note: isDup: true means the commit is UNIQUE to this branch (not a duplicate)
   const getStatusBadge = () => {
     if (isSkip) {
-      return <Badge status="default" text="Skipped" />;
+      return <Badge status="default" text="Excluded" />;
     }
     if (isPick) {
-      return <Badge status="success" text="Picked" />;
+      return <Badge status="success" text="Marked" />;
     }
     if (isDup) {
-      // isDup: true means unique to this branch
-      return <Badge status="processing" text="Unique" />;
+      // isDup: true means unique to this branch - can cherry-pick
+      return <Badge status="processing" text="Can Cherry-Pick" />;
     }
     // isDup: false means this commit exists in both branches (duplicate)
-    return <Badge status="warning" text="Duplicate" />;
+    // Use default (gray) instead of warning (orange) - it's informational, not a warning
+    return <Badge status="default" text="Already in Target" />;
   };
+
+  const hasDetails =
+    detailLines?.length && JSON.stringify(detailLines) !== '[""]';
 
   return (
     <div
@@ -212,98 +309,161 @@ export const CommitItem = ({
           : "border-gray-200 bg-white hover:border-gray-300 hover:shadow-sm"
       }`}
     >
-      {/* Header Row */}
+      {/* Header Row - Compact Layout */}
       <div className="flex items-start gap-3 mb-2">
-        <Checkbox
-          checked={isSelected}
-          onChange={onCheckboxChange}
-          className="mt-1"
-        />
+        <Tooltip title="Select for bulk action">
+          <Checkbox
+            checked={isSelected}
+            onChange={onCheckboxChange}
+            className="mt-1"
+          />
+        </Tooltip>
 
         <div className="flex-1 min-w-0">
-          {/* Commit Metadata Row */}
-          <div className="flex items-center gap-2 mb-1 flex-wrap">
-            {/* SHA Badge */}
+          {/* Row 1: Status + PR Badge (Two-line PR badge) */}
+          <div className="flex items-start gap-3 mb-2">
+            {/* Status Badge - Most Important */}
+            <Tooltip
+              title={
+                isSkip
+                  ? "This commit is excluded from cherry-pick commands"
+                  : isPick
+                  ? "This commit is marked for cherry-picking"
+                  : isDup
+                  ? "This commit can be cherry-picked to the other branch"
+                  : "This commit already exists in both branches"
+              }
+            >
+              <div className="mt-0.5">{getStatusBadge()}</div>
+            </Tooltip>
+
+            {/* PR Badge - Two Lines: PR Number + Branch Name */}
+            {prNumber && (
+              <Tooltip
+                title={
+                  prBranchName
+                    ? `View Pull Request #${prNumber} from branch "${prBranchName}" on GitHub`
+                    : `View Pull Request #${prNumber} on GitHub`
+                }
+              >
+                <a
+                  href={prUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-block"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="px-2 py-1 bg-purple-500 text-white text-xs font-semibold rounded hover:bg-purple-600 transition-colors">
+                    <div>PR #{prNumber}</div>
+                    <div className="text-xs font-normal opacity-90 mt-0.5 truncate max-w-[120px]">
+                      {isLoadingBranch ? (
+                        <span className="text-purple-200 italic">
+                          Loading...
+                        </span>
+                      ) : prBranchName ? (
+                        <span className="text-purple-100" title={prBranchName}>
+                          {prBranchName}
+                        </span>
+                      ) : (
+                        <span className="text-purple-200 opacity-75">—</span>
+                      )}
+                    </div>
+                  </div>
+                </a>
+              </Tooltip>
+            )}
+          </div>
+
+          {/* Row 2: Commit Message - Most Prominent */}
+          <div className="mb-2">
+            <CommitMessageLine
+              repos={repos}
+              message={defaultLine}
+              index={index}
+              onJIRATicketClick={onJIRATicketClick}
+              selectedTickets={safeSelectedTickets}
+            />
+          </div>
+
+          {/* Bottom Row: SHA, Author, Time - Condensed */}
+          <div className="flex items-center gap-1.5 text-xs">
+            {/* SHA - More Subtle */}
             <Tooltip
               title={
                 shaCopied
                   ? "SHA copied to clipboard!"
-                  : "Click to copy full commit SHA to clipboard"
+                  : "Click to copy full commit SHA"
               }
             >
               <span
                 onClick={handleCopySha}
-                className="px-2 py-0.5 bg-blue-500 text-white text-xs font-mono rounded cursor-pointer hover:bg-blue-600 transition-colors"
+                className="px-1.5 py-0.5 bg-gray-50 text-gray-400 font-mono text-xs rounded cursor-pointer hover:bg-gray-100 hover:text-gray-500 transition-colors"
               >
                 {shortenSha(sha)}
               </span>
             </Tooltip>
 
-            {/* PR Badge */}
-            {prNumber && (
-              <Tooltip title={`View Pull Request #${prNumber} on GitHub`}>
-                <a
-                  href={prUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-2 py-0.5 bg-purple-500 text-white text-xs font-semibold rounded hover:bg-purple-600 transition-colors inline-block"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  PR #{prNumber}
-                </a>
-              </Tooltip>
-            )}
+            <span className="text-gray-300">•</span>
 
-            {/* Status Badge */}
-            <Tooltip
-              title={
-                isSkip
-                  ? "This commit is marked as skipped and won't be included in cherry-pick commands"
-                  : isPick
-                  ? "This commit is marked as picked and will be included in cherry-pick commands"
-                  : isDup
-                  ? "This commit is unique to this branch - it doesn't exist in the other branch"
-                  : "This commit exists in both branches (duplicate) - same commit in both branches"
-              }
-            >
-              {getStatusBadge()}
-            </Tooltip>
-
-            {/* Author */}
-            <div className="flex items-center gap-1 text-sm text-gray-600">
-              {authorAvatar && (
-                <Avatar src={authorAvatar} size={16} className="mr-1" />
-              )}
-              <span className="font-medium">{authorLogin}</span>
+            {/* Author + Time - Condensed */}
+            <div className="flex items-center gap-1 text-gray-500">
+              {authorAvatar && <Avatar src={authorAvatar} size={12} />}
+              <span className="text-gray-600">{authorLogin}</span>
+              <span className="text-gray-300">•</span>
+              <span className="text-gray-500">
+                {formatRelativeTime(authorDate)}
+              </span>
             </div>
-
-            {/* Date */}
-            <span className="text-xs text-gray-500">
-              {formatRelativeTime(authorDate)}
-            </span>
-          </div>
-
-          {/* Commit Message */}
-          <div className="mb-1">
-            <CommitMessageLine
-              repos={repos}
-              message={defaultLine}
-              index={index}
-            />
           </div>
         </div>
       </div>
 
-      {/* Action Buttons Row */}
+      {/* Action Buttons Row - Compact with Primary Actions */}
       <div className="flex items-center justify-end gap-2 mt-2 pt-2 border-t border-gray-200">
+        {/* Primary Actions - Always Visible */}
+        <Tooltip
+          title={
+            isPick
+              ? "Unmark this commit - Remove from cherry-pick list"
+              : "Mark for cherry-pick - Include in cherry-pick commands"
+          }
+        >
+          <Button
+            type="text"
+            size="small"
+            icon={isPick ? <StarFilled /> : <StarOutlined />}
+            onClick={updateToPick}
+            className={isPick ? "text-orange-500" : ""}
+          >
+            {isPick ? "Unmark" : "Mark"}
+          </Button>
+        </Tooltip>
+
+        <Tooltip
+          title={
+            isSkip
+              ? "Include this commit - Remove from exclusion list"
+              : "Exclude from cherry-pick - Won't be included in commands"
+          }
+        >
+          <Button
+            type="text"
+            size="small"
+            icon={isSkip ? <CheckOutlined /> : <CloseOutlined />}
+            onClick={updateToSkip}
+            className={isSkip ? "text-gray-500" : ""}
+          >
+            {isSkip ? "Include" : "Exclude"}
+          </Button>
+        </Tooltip>
+
+        {/* Secondary Actions - Compact */}
         <CopyCherryCommit sha={sha} targetBranch={targetBranch} />
 
-        {detailLines?.length && JSON.stringify(detailLines) !== '[""]' && (
+        {hasDetails && (
           <Tooltip
             title={
-              expanded
-                ? "Hide commit details and description"
-                : "Show full commit details and description"
+              expanded ? "Hide commit details" : "Show full commit details"
             }
           >
             <Button
@@ -317,53 +477,16 @@ export const CommitItem = ({
           </Tooltip>
         )}
 
-        <Tooltip
-          title={
-            isPick
-              ? "Remove from pick list - This commit won't be included in cherry-pick commands"
-              : "Mark as picked - This commit will be included when copying cherry-pick commands"
-          }
-        >
-          <Button
-            type="text"
-            size="small"
-            icon={isPick ? <StarFilled /> : <StarOutlined />}
-            onClick={updateToPick}
-            className={isPick ? "text-orange-500" : ""}
-          >
-            {isPick ? "Un-Pick" : "Pick"}
-          </Button>
-        </Tooltip>
-
-        <Tooltip
-          title={
-            isSkip
-              ? "Remove from skip list - This commit can be cherry-picked again"
-              : "Mark as skipped - This commit will be excluded from cherry-pick commands"
-          }
-        >
-          <Button
-            type="text"
-            size="small"
-            icon={isSkip ? <CheckOutlined /> : <CloseOutlined />}
-            onClick={updateToSkip}
-            className={isSkip ? "text-gray-500" : ""}
-          >
-            {isSkip ? "No-Skip" : "Skip"}
-          </Button>
-        </Tooltip>
-
         {htmlUrl && (
-          <Tooltip title="Open this commit on GitHub in a new tab">
+          <Tooltip title="View on GitHub">
             <Button
               type="link"
               size="small"
+              icon={<GithubOutlined />}
               href={htmlUrl}
               target="_blank"
               rel="noopener noreferrer"
-            >
-              View on GitHub
-            </Button>
+            />
           </Tooltip>
         )}
       </div>
@@ -405,11 +528,8 @@ CommitItem.propTypes = {
   targetBranch: PropTypes.string.isRequired,
   isSelected: PropTypes.bool,
   onCheckboxChange: PropTypes.func.isRequired,
+  onJIRATicketClick: PropTypes.func,
+  selectedTickets: PropTypes.array,
 };
 
-CommitItem.defaultProps = {
-  isDup: false,
-  isSkip: false,
-  isPick: false,
-  isSelected: false,
-};
+// Default props removed - using JavaScript default parameters instead
