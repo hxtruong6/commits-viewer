@@ -3,9 +3,8 @@ import { Button, Checkbox } from 'antd';
 import { CopyCherryCommit } from './CopyCherryCommit';
 
 const JiraLine = ({ repos, defaultLine, index }) => {
-  // Regex for Jira ticket (FRON-12653 or Fron 12607)
-  const jiraRegex = /(FRON[-\s]?\d+)/i;
-  // Regex for PR number (#1570)
+  // Regex for Jira ticket (FRON-12653, Fron 12607, Front 23)
+  const jiraRegex = /(FRON[T]?[-\s]?\d+)/i;
   const prRegex = /#(\d+)/;
 
   let line = defaultLine;
@@ -13,8 +12,15 @@ const JiraLine = ({ repos, defaultLine, index }) => {
   // --- JIRA ---
   const jiraMatch = line.match(jiraRegex);
   if (jiraMatch) {
-    const ticket = jiraMatch[0].replace(/\s/, "-"); // normalize Fron 12607 → FRON-12607
-    const jiraUrl = `https://frontierco.atlassian.net/browse/${ticket.toUpperCase()}`;
+    const rawTicket = jiraMatch[0].replace(/\s/, "-"); // normalize Fron 12607 → Fron-12607
+    const upperTicket = rawTicket.toUpperCase();
+
+    // only force FRONT prefix if it's really FRONT
+    const ticket = upperTicket.startsWith("FRONT")
+      ? upperTicket.replace(/^FRONT/, "FRONT")
+      : upperTicket.replace(/^FRON/, "FRON");
+
+    const jiraUrl = `https://frontierco.atlassian.net/browse/${ticket}`;
     line = line.replace(
       jiraMatch[0],
       `<a href="${jiraUrl}" target="_blank" class="text-blue-600 underline">${jiraMatch[0]}</a>`
