@@ -411,7 +411,7 @@ git cherry-pick ${cherryPickCmd}`);
           availableTickets={availableTickets}
           selectedTickets={effectiveSelectedTickets}
           onTicketsChange={effectiveSetSelectedTickets}
-          onClear={jiraFilter.clearFilter}
+          onClear={() => effectiveSetSelectedTickets([])}
           ticketIndex={ticketIndex}
         />
         <Empty

@@ -10,6 +10,8 @@ import {
   UpOutlined,
   FilterOutlined,
   GithubOutlined,
+  SafetyCertificateOutlined,
+  FileTextOutlined,
 } from "@ant-design/icons";
 import { CopyCherryCommit } from "./CopyCherryCommit";
 import {
@@ -244,6 +246,28 @@ export const CommitItem = ({
   const authorLogin = commit.author?.login || authorName;
   const htmlUrl = commit.html_url;
 
+  // Extract committer info
+  const committerName = commit.commit.committer?.name;
+  const committerLogin = commit.committer?.login;
+  const committerDate = commit.commit.committer?.date;
+  const isCommitterDifferent =
+    committerName &&
+    committerName !== authorName &&
+    committerLogin !== authorLogin;
+
+  // Extract verification status
+  const verification = commit.commit.verification;
+  const isVerified = verification?.verified === true;
+  const verificationReason = verification?.reason;
+
+  // Extract stats and files (if available)
+  // Note: Files and stats are not included in the basic commits list API response
+  // They would require fetching individual commit details: GET /repos/{owner}/{repo}/commits/{sha}
+  // For now, we show them if available, but they may be null
+  const stats = commit.stats; // May not be available in basic commit list
+  const files = commit.files; // May not be available in basic commit list
+  const filesChanged = files?.length || null;
+
   // Extract PR number from commit message (must be before useEffect that uses it)
   const prMatch = message.match(PR_REGEX);
   const prNumber = prMatch ? prMatch[1] : null;
@@ -320,24 +344,46 @@ export const CommitItem = ({
         </Tooltip>
 
         <div className="flex-1 min-w-0">
-          {/* Row 1: Status + PR Badge (Two-line PR badge) */}
-          <div className="flex items-start gap-3 mb-2">
+          {/* Row 1: Status + PR Badge - All on one line */}
+          <div className="flex items-center gap-2 mb-2 flex-nowrap overflow-hidden w-full">
             {/* Status Badge - Most Important */}
-            <Tooltip
-              title={
-                isSkip
-                  ? "This commit is excluded from cherry-pick commands"
-                  : isPick
-                  ? "This commit is marked for cherry-picking"
-                  : isDup
-                  ? "This commit can be cherry-picked to the other branch"
-                  : "This commit already exists in both branches"
-              }
-            >
-              <div className="mt-0.5">{getStatusBadge()}</div>
-            </Tooltip>
+            <div className="flex items-center gap-2 mb-2 flex-nowrap overflow-hidden min-w-[300px]">
+              <Tooltip
+                title={
+                  isSkip
+                    ? "This commit is excluded from cherry-pick commands"
+                    : isPick
+                    ? "This commit is marked for cherry-picking"
+                    : isDup
+                    ? "This commit can be cherry-picked to the other branch"
+                    : "This commit already exists in both branches"
+                }
+              >
+                <div className="flex-shrink-0">{getStatusBadge()}</div>
+              </Tooltip>
 
-            {/* PR Badge - Two Lines: PR Number + Branch Name */}
+              {/* Verification Badge - Show if verified */}
+              {isVerified && (
+                <Tooltip
+                  title={`GPG verified commit. Reason: ${
+                    verificationReason || "valid"
+                  }`}
+                >
+                  <div className="flex-shrink-0">
+                    <Badge
+                      status="success"
+                      text={
+                        <span className="text-xs inline-flex items-center whitespace-nowrap">
+                          <SafetyCertificateOutlined className="mr-1 color-green-500" />
+                        </span>
+                      }
+                    />
+                  </div>
+                </Tooltip>
+              )}
+            </div>
+
+            {/* PR Badge */}
             {prNumber && (
               <Tooltip
                 title={
@@ -350,24 +396,11 @@ export const CommitItem = ({
                   href={prUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-block"
+                  className="inline-block flex-shrink-0"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div className="px-2 py-1 bg-purple-500 text-white text-xs font-semibold rounded hover:bg-purple-600 transition-colors">
-                    <div>PR #{prNumber}</div>
-                    <div className="text-xs font-normal opacity-90 mt-0.5 truncate max-w-[120px]">
-                      {isLoadingBranch ? (
-                        <span className="text-purple-200 italic">
-                          Loading...
-                        </span>
-                      ) : prBranchName ? (
-                        <span className="text-purple-100" title={prBranchName}>
-                          {prBranchName}
-                        </span>
-                      ) : (
-                        <span className="text-purple-200 opacity-75">—</span>
-                      )}
-                    </div>
+                  <div className="px-2 py-1 bg-purple-500 text-white text-xs font-semibold rounded hover:bg-purple-600 transition-colors whitespace-nowrap">
+                    PR #{prNumber}
                   </div>
                 </a>
               </Tooltip>
@@ -385,8 +418,8 @@ export const CommitItem = ({
             />
           </div>
 
-          {/* Bottom Row: SHA, Author, Time - Condensed */}
-          <div className="flex items-center gap-1.5 text-xs">
+          {/* Bottom Row: SHA, Author, Time, Committer, Files - Condensed */}
+          <div className="flex items-center gap-1.5 text-xs flex-wrap">
             {/* SHA - More Subtle */}
             <Tooltip
               title={
@@ -414,6 +447,61 @@ export const CommitItem = ({
                 {formatRelativeTime(authorDate)}
               </span>
             </div>
+
+            {/* Committer Info - Show if different from author */}
+            {isCommitterDifferent && (
+              <>
+                <span className="text-gray-300">•</span>
+                <Tooltip
+                  title={
+                    committerLogin === "web-flow" || committerName === "GitHub"
+                      ? `Merged via GitHub web interface. Original author: ${authorLogin}. Merged on ${formatRelativeTime(
+                          committerDate
+                        )}`
+                      : `Committed by ${
+                          committerLogin || committerName
+                        } on ${formatRelativeTime(committerDate)}`
+                  }
+                >
+                  <span className="text-gray-500 text-xs">
+                    {committerLogin === "web-flow" || committerName === "GitHub"
+                      ? "Merged via GitHub"
+                      : `Committed by ${committerLogin || committerName}`}
+                  </span>
+                </Tooltip>
+              </>
+            )}
+
+            {/* Files Changed Count - Show if available */}
+            {filesChanged !== null && filesChanged > 0 && (
+              <>
+                <span className="text-gray-300">•</span>
+                <Tooltip
+                  title={`${filesChanged} file${
+                    filesChanged > 1 ? "s" : ""
+                  } changed in this commit`}
+                >
+                  <span className="text-gray-500 text-xs flex items-center gap-1">
+                    <FileTextOutlined className="text-xs" />
+                    {filesChanged} file{filesChanged > 1 ? "s" : ""}
+                  </span>
+                </Tooltip>
+              </>
+            )}
+
+            {/* Stats - Show if available */}
+            {stats && (stats.additions > 0 || stats.deletions > 0) && (
+              <>
+                <span className="text-gray-300">•</span>
+                <Tooltip
+                  title={`${stats.additions} additions, ${stats.deletions} deletions`}
+                >
+                  <span className="text-gray-500 text-xs">
+                    +{stats.additions} -{stats.deletions}
+                  </span>
+                </Tooltip>
+              </>
+            )}
           </div>
         </div>
       </div>
