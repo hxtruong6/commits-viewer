@@ -8,6 +8,7 @@ import { useCommitComparison } from "../hooks/useCommitComparison";
 import { useCommitsStore } from "../stores/useCommitsStore";
 import { useFilterStore } from "../stores/useFilterStore";
 import { JIRATicketQuickSearch } from "../components/JIRATicketQuickSearch";
+import { CopyFormatSettings } from "../components/CopyFormatSettings";
 import {
   STORAGE_KEYS,
   DEFAULT_REPOS_OPTIONS,
@@ -243,6 +244,9 @@ const CommitsViewer = () => {
           >
             Fetch Commits
           </Button>
+          <div className="ml-auto">
+            <CopyFormatSettings />
+          </div>
         </div>
       </Card>
 

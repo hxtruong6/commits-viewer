@@ -92,35 +92,49 @@ export const useCommitsStore = create(
         branch2Error: null,
       });
 
-      try {
-        const [branch1Commits, branch2Commits] = await Promise.all([
-          fetchAllCommitsAPI(repos, branch1, count),
-          fetchAllCommitsAPI(repos, branch2, count),
-        ]);
+      // Use Promise.allSettled to handle each branch independently
+      // This allows one branch to succeed even if the other fails
+      const results = await Promise.allSettled([
+        fetchAllCommitsAPI(repos, branch1, count),
+        fetchAllCommitsAPI(repos, branch2, count),
+      ]);
 
-        set({
-          branch1Commits,
-          branch2Commits,
-          branch1Loading: false,
-          branch2Loading: false,
-          branch1Error: null,
-          branch2Error: null,
-          paginationState: { page: 1, per_page: MAX_PER_PAGE },
-          hasLoadedCommits: true,
-        });
-      } catch (error) {
-        // Handle errors separately for each branch
-        const errorMessage = error.message || "Failed to fetch commits";
-
-        // Try to determine which branch failed (this is a simplification)
-        // In a real scenario, you might want to track errors per branch more carefully
-        set({
-          branch1Loading: false,
-          branch2Loading: false,
-          branch1Error: errorMessage,
-          branch2Error: errorMessage,
-        });
+      // Process results for branch1
+      let branch1Commits = [];
+      let branch1Error = null;
+      if (results[0].status === "fulfilled") {
+        branch1Commits = results[0].value;
+      } else {
+        branch1Error =
+          results[0].reason?.message ||
+          "Failed to fetch commits. Branch may not exist.";
       }
+
+      // Process results for branch2
+      let branch2Commits = [];
+      let branch2Error = null;
+      if (results[1].status === "fulfilled") {
+        branch2Commits = results[1].value;
+      } else {
+        branch2Error =
+          results[1].reason?.message ||
+          "Failed to fetch commits. Branch may not exist.";
+      }
+
+      // Update state with results (allowing partial success)
+      set({
+        branch1Commits,
+        branch2Commits,
+        branch1Loading: false,
+        branch2Loading: false,
+        branch1Error,
+        branch2Error,
+        paginationState: { page: 1, per_page: MAX_PER_PAGE },
+        // Mark as loaded if at least one branch succeeded
+        hasLoadedCommits:
+          results[0].status === "fulfilled" ||
+          results[1].status === "fulfilled",
+      });
     },
 
     // Actions: Load more commits (pagination)
@@ -138,30 +152,50 @@ export const useCommitsStore = create(
         branch2Error: null,
       });
 
-      try {
-        const [newBranch1Commits, newBranch2Commits] = await Promise.all([
-          fetchCommits(repos, branch1, { page, per_page: MAX_PER_PAGE }),
-          fetchCommits(repos, branch2, { page, per_page: MAX_PER_PAGE }),
-        ]);
+      // Use Promise.allSettled to handle each branch independently
+      const results = await Promise.allSettled([
+        fetchCommits(repos, branch1, { page, per_page: MAX_PER_PAGE }),
+        fetchCommits(repos, branch2, { page, per_page: MAX_PER_PAGE }),
+      ]);
 
-        set((state) => ({
-          branch1Commits: [...state.branch1Commits, ...newBranch1Commits],
-          branch2Commits: [...state.branch2Commits, ...newBranch2Commits],
-          branch1Loading: false,
-          branch2Loading: false,
-          branch1Error: null,
-          branch2Error: null,
-          paginationState: { ...state.paginationState, page },
-        }));
-      } catch (error) {
-        const errorMessage = error.message || "Failed to load more commits";
-        set({
-          branch1Loading: false,
-          branch2Loading: false,
-          branch1Error: errorMessage,
-          branch2Error: errorMessage,
-        });
+      // Process results for branch1
+      let newBranch1Commits = [];
+      let branch1Error = null;
+      if (results[0].status === "fulfilled") {
+        newBranch1Commits = results[0].value;
+      } else {
+        branch1Error =
+          results[0].reason?.message ||
+          "Failed to load more commits. Branch may not exist.";
       }
+
+      // Process results for branch2
+      let newBranch2Commits = [];
+      let branch2Error = null;
+      if (results[1].status === "fulfilled") {
+        newBranch2Commits = results[1].value;
+      } else {
+        branch2Error =
+          results[1].reason?.message ||
+          "Failed to load more commits. Branch may not exist.";
+      }
+
+      // Update state with results (allowing partial success)
+      set((state) => ({
+        branch1Commits:
+          newBranch1Commits.length > 0
+            ? [...state.branch1Commits, ...newBranch1Commits]
+            : state.branch1Commits,
+        branch2Commits:
+          newBranch2Commits.length > 0
+            ? [...state.branch2Commits, ...newBranch2Commits]
+            : state.branch2Commits,
+        branch1Loading: false,
+        branch2Loading: false,
+        branch1Error: branch1Error || state.branch1Error,
+        branch2Error: branch2Error || state.branch2Error,
+        paginationState: { ...state.paginationState, page },
+      }));
     },
 
     // Actions: Toggle skip/pick
@@ -223,6 +257,31 @@ export const useCommitsStore = create(
     isPicked: (sha, isMaster) => {
       const pickList = isMaster ? get().pickMaster : get().pickDevelop;
       return pickList.includes(sha);
+    },
+
+    // Actions: Clear all picked/skipped commits
+    clearAllPicked: (isMaster) => {
+      const storageKey = isMaster
+        ? STORAGE_KEYS.PICK_MASTER
+        : STORAGE_KEYS.PICK_DEVELOP;
+      setStorageItem(storageKey, []);
+      if (isMaster) {
+        set({ pickMaster: [] });
+      } else {
+        set({ pickDevelop: [] });
+      }
+    },
+
+    clearAllSkipped: (isMaster) => {
+      const storageKey = isMaster
+        ? STORAGE_KEYS.SKIP_MASTER
+        : STORAGE_KEYS.SKIP_DEVELOP;
+      setStorageItem(storageKey, []);
+      if (isMaster) {
+        set({ skipMaster: [] });
+      } else {
+        set({ skipDevelop: [] });
+      }
     },
 
     // Reset state

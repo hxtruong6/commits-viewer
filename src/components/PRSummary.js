@@ -24,6 +24,13 @@ import {
 import copy from "copy-to-clipboard";
 import { usePRFilter } from "../hooks/usePRFilter";
 import { useFilterStore } from "../stores/useFilterStore";
+import { useLocalStorage } from "../hooks/useLocalStorage";
+import { formatCopyText, getCopyFormatDisplayName } from "../utils/copyFormat";
+import {
+  STORAGE_KEYS,
+  COPY_FORMAT_OPTIONS,
+  DEFAULT_COPY_FORMAT,
+} from "../config/constants";
 
 /**
  * PR Summary Component
@@ -55,6 +62,12 @@ export const PRSummary = ({
 
   // Use filter store for JIRA filter state
   const filterStore = useFilterStore();
+
+  // Copy format preference
+  const [copyFormat, setCopyFormat] = useLocalStorage(
+    STORAGE_KEYS.COPY_FORMAT,
+    DEFAULT_COPY_FORMAT
+  );
 
   // Use shared ticket index if provided (from parent), otherwise use from store
   const ticketIndex = sharedTicketIndex || filterStore.ticketIndex;
@@ -161,24 +174,26 @@ export const PRSummary = ({
   };
 
   // Copy cherry-pick commands for all commits in a PR
-  const handleCopyPRCommands = (pr) => {
+  const handleCopyPRCommands = (pr, format = copyFormat) => {
     const markedCommits = pr.commits.filter((sha) => pickList.includes(sha));
     if (markedCommits.length === 0) {
       message.warning(`No commits marked in PR #${pr.number}`);
       return;
     }
 
-    const cherryPickCmd = markedCommits.join(" ");
-    copy(`git checkout ${targetBranch}
-git cherry-pick ${cherryPickCmd}`);
+    const copyText = formatCopyText(markedCommits, targetBranch, format);
+    copy(copyText);
 
+    const formatName = getCopyFormatDisplayName(format);
     message.success(
-      `Copied cherry-pick commands for ${markedCommits.length} commit(s) from PR #${pr.number}`
+      `Copied ${formatName.toLowerCase()} for ${
+        markedCommits.length
+      } commit(s) from PR #${pr.number}`
     );
   };
 
   // Copy commands for multiple PRs
-  const handleCopyMultiplePRs = (prList) => {
+  const handleCopyMultiplePRs = (prList, format = copyFormat) => {
     const allMarkedCommits = [];
     prList.forEach((pr) => {
       const markedCommits = pr.commits.filter((sha) => pickList.includes(sha));
@@ -190,12 +205,14 @@ git cherry-pick ${cherryPickCmd}`);
       return;
     }
 
-    const cherryPickCmd = allMarkedCommits.join(" ");
-    copy(`git checkout ${targetBranch}
-git cherry-pick ${cherryPickCmd}`);
+    const copyText = formatCopyText(allMarkedCommits, targetBranch, format);
+    copy(copyText);
 
+    const formatName = getCopyFormatDisplayName(format);
     message.success(
-      `Copied cherry-pick commands for ${allMarkedCommits.length} commit(s) from ${prList.length} PR(s)`
+      `Copied ${formatName.toLowerCase()} for ${
+        allMarkedCommits.length
+      } commit(s) from ${prList.length} PR(s)`
     );
   };
 
@@ -214,14 +231,45 @@ git cherry-pick ${cherryPickCmd}`);
             const prTickets = pr.tickets || [];
             const prMenuItems = [
               {
-                key: "copy",
+                key: "copy-full",
                 label: (
                   <span>
-                    <CopyOutlined /> Copy Commands ({pr.markedCount} commits)
+                    <CopyOutlined /> Copy Full Command ({pr.markedCount}{" "}
+                    commits)
                   </span>
                 ),
-                onClick: () => handleCopyPRCommands(pr),
+                onClick: () =>
+                  handleCopyPRCommands(pr, COPY_FORMAT_OPTIONS.FULL),
                 disabled: pr.markedCount === 0,
+              },
+              {
+                key: "copy-cherry-pick",
+                label: (
+                  <span>
+                    <CopyOutlined /> Copy Cherry-Pick Only ({pr.markedCount}{" "}
+                    commits)
+                  </span>
+                ),
+                onClick: () =>
+                  handleCopyPRCommands(
+                    pr,
+                    COPY_FORMAT_OPTIONS.CHERRY_PICK_ONLY
+                  ),
+                disabled: pr.markedCount === 0,
+              },
+              {
+                key: "copy-hashes",
+                label: (
+                  <span>
+                    <CopyOutlined /> Copy Hashes Only ({pr.markedCount} commits)
+                  </span>
+                ),
+                onClick: () =>
+                  handleCopyPRCommands(pr, COPY_FORMAT_OPTIONS.HASHES_ONLY),
+                disabled: pr.markedCount === 0,
+              },
+              {
+                type: "divider",
               },
               {
                 key: "mark-all",
@@ -484,14 +532,58 @@ git cherry-pick ${cherryPickCmd}`);
                 )}
               </div>
               <div className="flex items-center gap-2">
-                <Button
-                  type="primary"
-                  size="small"
-                  icon={<CopyOutlined />}
-                  onClick={() => handleCopyMultiplePRs(filteredPickedPRs)}
+                <Dropdown
+                  menu={{
+                    items: [
+                      {
+                        key: "copy-full",
+                        label: (
+                          <span>
+                            <CopyOutlined /> Copy Full Command (
+                            {pickedPRs.length} PRs)
+                          </span>
+                        ),
+                        onClick: () =>
+                          handleCopyMultiplePRs(
+                            filteredPickedPRs,
+                            COPY_FORMAT_OPTIONS.FULL
+                          ),
+                      },
+                      {
+                        key: "copy-cherry-pick",
+                        label: (
+                          <span>
+                            <CopyOutlined /> Copy Cherry-Pick Only (
+                            {pickedPRs.length} PRs)
+                          </span>
+                        ),
+                        onClick: () =>
+                          handleCopyMultiplePRs(
+                            filteredPickedPRs,
+                            COPY_FORMAT_OPTIONS.CHERRY_PICK_ONLY
+                          ),
+                      },
+                      {
+                        key: "copy-hashes",
+                        label: (
+                          <span>
+                            <CopyOutlined /> Copy Hashes Only (
+                            {pickedPRs.length} PRs)
+                          </span>
+                        ),
+                        onClick: () =>
+                          handleCopyMultiplePRs(
+                            filteredPickedPRs,
+                            COPY_FORMAT_OPTIONS.HASHES_ONLY
+                          ),
+                      },
+                    ],
+                  }}
                 >
-                  Copy All ({pickedPRs.length} PRs)
-                </Button>
+                  <Button type="primary" size="small" icon={<CopyOutlined />}>
+                    Copy All ({pickedPRs.length} PRs) <DownOutlined />
+                  </Button>
+                </Dropdown>
                 <Button
                   type="text"
                   size="small"

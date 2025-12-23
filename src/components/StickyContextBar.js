@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import PropTypes from "prop-types";
-import { Button, Tag, Space, Tooltip, Badge } from "antd";
+import { Button, Tag, Space, Tooltip, Badge, Dropdown, message } from "antd";
 import {
   UpOutlined,
   ClearOutlined,
@@ -8,6 +8,8 @@ import {
   FilterOutlined,
   StarFilled,
   CloseCircleOutlined,
+  CopyOutlined,
+  DownOutlined,
 } from "@ant-design/icons";
 
 /**
@@ -26,6 +28,14 @@ export const StickyContextBar = ({
   onClearFilters,
   onScrollToTop,
   showScrollToTop = false,
+  // New props for interactive badges
+  onClearAllMarked,
+  onClearAllExcluded,
+  onFilterToMarked,
+  onFilterToExcluded,
+  onCopyMarkedCommands,
+  targetBranch,
+  isMaster,
 }) => {
   const [isSticky, setIsSticky] = useState(false);
 
@@ -127,33 +137,117 @@ export const StickyContextBar = ({
                   )}
 
                   {pickedCount > 0 && (
-                    <Tooltip title="Number of commits marked for cherry-picking">
-                      <Badge
-                        count={pickedCount}
-                        style={{ backgroundColor: "#52c41a" }}
-                        showZero={false}
-                      >
-                        <span className="text-gray-600 flex items-center gap-1">
-                          <StarFilled className="text-orange-500" />
-                          Marked
-                        </span>
-                      </Badge>
-                    </Tooltip>
+                    <Dropdown
+                      menu={{
+                        items: [
+                          {
+                            key: "filter",
+                            label: "Show only marked commits",
+                            icon: <FilterOutlined />,
+                            onClick: onFilterToMarked,
+                          },
+                          {
+                            key: "copy",
+                            label: "Copy all marked commands",
+                            icon: <CopyOutlined />,
+                            onClick: onCopyMarkedCommands,
+                          },
+                          {
+                            type: "divider",
+                          },
+                          {
+                            key: "clear",
+                            label: "Clear all marked",
+                            danger: true,
+                            icon: <ClearOutlined />,
+                            onClick: () => {
+                              if (
+                                window.confirm(
+                                  `Are you sure you want to unmark all ${pickedCount} commit(s)?`
+                                )
+                              ) {
+                                onClearAllMarked();
+                                message.success(
+                                  `Cleared ${pickedCount} marked commit(s)`
+                                );
+                              }
+                            },
+                          },
+                        ],
+                      }}
+                      trigger={["click"]}
+                    >
+                      <Tooltip title="Click for actions on marked commits">
+                        <Badge
+                          count={pickedCount}
+                          style={{ backgroundColor: "#52c41a" }}
+                          showZero={false}
+                        >
+                          <span
+                            className="text-gray-600 flex items-center gap-1 cursor-pointer hover:text-blue-600 transition-colors"
+                            style={{ userSelect: "none" }}
+                          >
+                            <StarFilled className="text-orange-500" />
+                            Marked
+                            <DownOutlined className="text-xs" />
+                          </span>
+                        </Badge>
+                      </Tooltip>
+                    </Dropdown>
                   )}
 
                   {excludedCount > 0 && (
-                    <Tooltip title="Number of commits excluded from cherry-picking">
-                      <Badge
-                        count={excludedCount}
-                        style={{ backgroundColor: "#8c8c8c" }}
-                        showZero={false}
-                      >
-                        <span className="text-gray-600 flex items-center gap-1">
-                          <CloseCircleOutlined />
-                          Excluded
-                        </span>
-                      </Badge>
-                    </Tooltip>
+                    <Dropdown
+                      menu={{
+                        items: [
+                          {
+                            key: "filter",
+                            label: "Show only excluded commits",
+                            icon: <FilterOutlined />,
+                            onClick: onFilterToExcluded,
+                          },
+                          {
+                            type: "divider",
+                          },
+                          {
+                            key: "clear",
+                            label: "Clear all excluded",
+                            danger: true,
+                            icon: <ClearOutlined />,
+                            onClick: () => {
+                              if (
+                                window.confirm(
+                                  `Are you sure you want to remove exclusion from all ${excludedCount} commit(s)?`
+                                )
+                              ) {
+                                onClearAllExcluded();
+                                message.success(
+                                  `Cleared ${excludedCount} excluded commit(s)`
+                                );
+                              }
+                            },
+                          },
+                        ],
+                      }}
+                      trigger={["click"]}
+                    >
+                      <Tooltip title="Click for actions on excluded commits">
+                        <Badge
+                          count={excludedCount}
+                          style={{ backgroundColor: "#8c8c8c" }}
+                          showZero={false}
+                        >
+                          <span
+                            className="text-gray-600 flex items-center gap-1 cursor-pointer hover:text-blue-600 transition-colors"
+                            style={{ userSelect: "none" }}
+                          >
+                            <CloseCircleOutlined />
+                            Excluded
+                            <DownOutlined className="text-xs" />
+                          </span>
+                        </Badge>
+                      </Tooltip>
+                    </Dropdown>
                   )}
                 </Space>
               )}
@@ -208,6 +302,13 @@ StickyContextBar.propTypes = {
   onClearFilters: PropTypes.func,
   onScrollToTop: PropTypes.func,
   showScrollToTop: PropTypes.bool,
+  onClearAllMarked: PropTypes.func,
+  onClearAllExcluded: PropTypes.func,
+  onFilterToMarked: PropTypes.func,
+  onFilterToExcluded: PropTypes.func,
+  onCopyMarkedCommands: PropTypes.func,
+  targetBranch: PropTypes.string,
+  isMaster: PropTypes.bool,
 };
 
 StickyContextBar.defaultProps = {
@@ -220,4 +321,11 @@ StickyContextBar.defaultProps = {
   totalCount: 0,
   filteredCount: 0,
   showScrollToTop: true,
+  onClearAllMarked: () => {},
+  onClearAllExcluded: () => {},
+  onFilterToMarked: () => {},
+  onFilterToExcluded: () => {},
+  onCopyMarkedCommands: () => {},
+  targetBranch: "",
+  isMaster: false,
 };

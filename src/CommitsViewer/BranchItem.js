@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import PropTypes from "prop-types";
-import { Button, Empty } from "antd";
+import { Button, Empty, message } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import { SyncSelect } from "./SyncSelect";
 import { CommitItem } from "./CommitItem";
@@ -8,10 +8,16 @@ import { CopyCherryCommitList } from "./CopyCherryCommitList";
 import { SearchAndFilter } from "../components/SearchAndFilter";
 import { StickyContextBar } from "../components/StickyContextBar";
 import { PRSummary } from "../components/PRSummary";
-import { DEFAULT_BRANCH_OPTIONS } from "../config/constants";
+import {
+  DEFAULT_BRANCH_OPTIONS,
+  STORAGE_KEYS,
+  DEFAULT_COPY_FORMAT,
+} from "../config/constants";
 import { useCommitsStore } from "../stores/useCommitsStore";
 import { useFilterStore } from "../stores/useFilterStore";
 import { filterCommitsByTickets } from "../utils/ticketUtils";
+import { formatCopyText } from "../utils/copyFormat";
+import { getStorageItem } from "../utils/storage";
 
 export const BranchItem = ({
   repos,
@@ -152,6 +158,65 @@ export const BranchItem = ({
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  // Handle clear all marked commits
+  const handleClearAllMarked = useCallback(() => {
+    commitsStore.clearAllPicked(isMaster);
+  }, [commitsStore, isMaster]);
+
+  // Handle clear all excluded commits
+  const handleClearAllExcluded = useCallback(() => {
+    commitsStore.clearAllSkipped(isMaster);
+  }, [commitsStore, isMaster]);
+
+  // Handle filter to marked commits
+  const handleFilterToMarked = useCallback(() => {
+    filterStore.setPickStatusFilter("picked", isMaster);
+  }, [filterStore, isMaster]);
+
+  // Handle filter to excluded commits
+  const handleFilterToExcluded = useCallback(() => {
+    filterStore.setPickStatusFilter("skipped", isMaster);
+  }, [filterStore, isMaster]);
+
+  // Handle copy all marked commands
+  const handleCopyMarkedCommands = useCallback(() => {
+    if (pickList.length === 0) {
+      message.warning("No commits marked for cherry-picking");
+      return;
+    }
+
+    const copyFormat = getStorageItem(
+      STORAGE_KEYS.COPY_FORMAT,
+      DEFAULT_COPY_FORMAT
+    );
+
+    // Sort commits by order (newest first) - same as CopyCherryCommitList
+    const sortedPickList = pickList
+      .map((sha) => {
+        const commit = commits.find((c) => c.sha === sha);
+        return commit ? sha : null;
+      })
+      .filter(Boolean)
+      .sort((a, b) => {
+        const indexA = commits.findIndex((c) => c.sha === a);
+        const indexB = commits.findIndex((c) => c.sha === b);
+        return indexB - indexA; // Newest first
+      });
+
+    const copyText = formatCopyText(sortedPickList, targetBranch, copyFormat);
+
+    navigator.clipboard
+      .writeText(copyText)
+      .then(() => {
+        message.success(
+          `Copied ${sortedPickList.length} cherry-pick command(s) to clipboard`
+        );
+      })
+      .catch(() => {
+        message.error("Failed to copy to clipboard");
+      });
+  }, [pickList, commits, targetBranch]);
+
   // Handle clear filters - trigger SearchAndFilter's clear
   const handleClearFilters = () => {
     // Trigger external clear in SearchAndFilter
@@ -221,6 +286,13 @@ export const BranchItem = ({
           onClearFilters={handleClearFilters}
           onScrollToTop={handleScrollToTop}
           showScrollToTop={true}
+          onClearAllMarked={handleClearAllMarked}
+          onClearAllExcluded={handleClearAllExcluded}
+          onFilterToMarked={handleFilterToMarked}
+          onFilterToExcluded={handleFilterToExcluded}
+          onCopyMarkedCommands={handleCopyMarkedCommands}
+          targetBranch={targetBranch}
+          isMaster={isMaster}
         />
       )}
 

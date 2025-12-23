@@ -2,6 +2,9 @@ import { useRef, useState, useEffect } from "react";
 import PropTypes from "prop-types";
 import { Tooltip, Button } from "antd";
 import copy from "copy-to-clipboard";
+import { formatCopyText } from "../utils/copyFormat";
+import { STORAGE_KEYS, DEFAULT_COPY_FORMAT } from "../config/constants";
+import { getStorageItem } from "../utils/storage";
 
 export const CopyCherryCommit = ({ sha, targetBranch }) => {
   const timeoutRef = useRef(null);
@@ -17,8 +20,14 @@ export const CopyCherryCommit = ({ sha, targetBranch }) => {
   }, []);
 
   const handleCopy = () => {
-    copy(`git checkout ${targetBranch}
-git cherry-pick ${sha}`);
+    // Read directly from localStorage to always get the latest value
+    // This ensures the setting is always up-to-date even if changed in settings
+    const copyFormat = getStorageItem(
+      STORAGE_KEYS.COPY_FORMAT,
+      DEFAULT_COPY_FORMAT
+    );
+    const copyText = formatCopyText([sha], targetBranch, copyFormat);
+    copy(copyText);
     setIsCopied(true);
 
     if (timeoutRef.current) {

@@ -18,7 +18,17 @@ export const STORAGE_KEYS = {
   PICK_DEVELOP: "PICK_DEVELOP",
   PICK_MASTER: "PICK_MASTER",
   JIRA_FILTER_TICKETS: "JIRA_FILTER_TICKETS",
+  COPY_FORMAT: "COPY_FORMAT",
 };
+
+// Copy format options
+export const COPY_FORMAT_OPTIONS = {
+  FULL: "full", // git checkout + git cherry-pick
+  CHERRY_PICK_ONLY: "cherry-pick-only", // git cherry-pick only
+  HASHES_ONLY: "hashes-only", // just the commit hashes
+};
+
+export const DEFAULT_COPY_FORMAT = COPY_FORMAT_OPTIONS.FULL;
 
 // Default values
 export const DEFAULT_REPOS = "frontend";
